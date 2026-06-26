@@ -1,14 +1,31 @@
-// Single source of truth for the application.
-// grid: 2D array of cell types (EMPTY=0, WALL=1, EXIT=2, OBSTACLE=3)
-// activeTool: 'wall' | 'exit' | 'obstacle' | 'eraser' | 'agent'
-// simStatus: 'idle' | 'running' | 'paused'
-// agents: array of {id, x, y, vx, vy} received from backend
-// stats: {elapsed, remaining, evacuated}
+import { GRID_COLS, GRID_ROWS, CELL } from '../config.js';
+
+function makeEmptyGrid() {
+  return Array.from({ length: GRID_ROWS }, () => new Array(GRID_COLS).fill(CELL.EMPTY));
+}
 
 export const AppState = {
-  grid: [],
+  grid: makeEmptyGrid(),
   activeTool: 'wall',
   simStatus: 'idle',
   agents: [],
+  agentCount: 50,
+  speed: 1,
   stats: { elapsed: 0, remaining: 0, evacuated: 0 },
+
+  setCell(row, col, type) {
+    if (row < 0 || row >= GRID_ROWS || col < 0 || col >= GRID_COLS) return;
+    this.grid[row][col] = type;
+  },
+
+  clearGrid() {
+    this.grid = makeEmptyGrid();
+    this.agents = [];
+    this.stats = { elapsed: 0, remaining: 0, evacuated: 0 };
+    this.simStatus = 'idle';
+  },
+
+  toJSON() {
+    return { rows: GRID_ROWS, cols: GRID_COLS, cells: this.grid, agentCount: this.agentCount };
+  },
 };
