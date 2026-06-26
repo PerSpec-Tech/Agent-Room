@@ -74,6 +74,7 @@ body {
 .status-idle    { color: var(--muted); }
 .status-running { color: var(--success); }
 .status-paused  { color: var(--warning); }
+.status-done    { color: var(--success); font-weight: 600; }
 
 /* ── Sidebar ── */
 #sidebar {

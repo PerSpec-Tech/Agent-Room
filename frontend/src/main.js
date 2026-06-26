@@ -4,51 +4,107 @@ import { GridEditor } from './canvas/GridEditor.js';
 import { Toolbar } from './ui/Toolbar.js';
 import { ControlPanel } from './ui/ControlPanel.js';
 import { StatsPanel } from './ui/StatsPanel.js';
+import { SimSocket } from './network/SimSocket.js';
 
-const canvas  = document.getElementById('sim-canvas');
+const canvas   = document.getElementById('sim-canvas');
 const renderer = new Renderer(canvas);
 const stats    = new StatsPanel(document.getElementById('stats-panel'));
 
-function redraw() { renderer.draw(); }
+function redraw() {
+  renderer.draw();
+  stats.render();
+}
 
+// ── WebSocket ─────────────────────────────────────────────────────────────────
+const socket = new SimSocket(redraw);
+socket.connect();
+
+// ── Toolbar ───────────────────────────────────────────────────────────────────
 new Toolbar(document.getElementById('toolbar'), () => {});
 
+// ── Helpers ───────────────────────────────────────────────────────────────────
+async function post(path, body = null) {
+  const opts = { method: 'POST' };
+  if (body !== null) {
+    opts.headers = { 'Content-Type': 'application/json' };
+    opts.body    = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Server error' }));
+    alert(err.detail || 'Request failed');
+    throw new Error(err.detail);
+  }
+  return res.json();
+}
+
+function resetLocalState() {
+  AppState.simStatus      = 'idle';
+  AppState.agents         = [];
+  AppState.completionTime = null;
+  AppState.stats          = { elapsed: 0, remaining: 0, evacuated: 0 };
+}
+
+// ── Control panel ─────────────────────────────────────────────────────────────
 const controls = new ControlPanel(document.getElementById('controls'), {
-  onPlay() {
-    AppState.simStatus = 'running';
-    stats.render();
+  async onPlay() {
+    try {
+      await post('/api/sim/start');
+      AppState.simStatus = 'running';
+      stats.render();
+    } catch (_) {}
   },
-  onPause() {
-    AppState.simStatus = 'paused';
-    stats.render();
+
+  async onPause() {
+    try {
+      await post('/api/sim/pause');
+      AppState.simStatus = 'paused';
+      stats.render();
+    } catch (_) {}
   },
-  onReset() {
-    AppState.simStatus = 'idle';
-    AppState.agents = [];
-    AppState.stats  = { elapsed: 0, remaining: 0, evacuated: 0 };
-    stats.render();
-    redraw();
+
+  async onReset() {
+    try {
+      await post('/api/sim/reset');
+      resetLocalState();
+      redraw();
+    } catch (_) {}
   },
+
   onClear() {
     AppState.clearGrid();
-    stats.render();
     redraw();
   },
+
   async onSubmit() {
-    // Phase 4: POST grid to backend
-    console.log('Grid payload:', JSON.stringify(AppState.toJSON()));
+    try {
+      const data = await post('/api/grid', AppState.toJSON());
+      AppState.totalAgents = data.agents;
+      resetLocalState();
+      redraw();
+    } catch (_) {}
+  },
+
+  onSpeedChange(value) {
+    post('/api/sim/speed', { value }).catch(() => {});
   },
 });
 
 controls.attachSpaceKey(() => {
   if (AppState.simStatus === 'running') {
-    AppState.simStatus = 'paused';
+    post('/api/sim/pause').then(() => {
+      AppState.simStatus = 'paused';
+      stats.render();
+    }).catch(() => {});
   } else {
-    AppState.simStatus = 'running';
+    post('/api/sim/start').then(() => {
+      AppState.simStatus = 'running';
+      stats.render();
+    }).catch(() => {});
   }
-  stats.render();
 });
 
+// ── Grid editor ───────────────────────────────────────────────────────────────
 new GridEditor(canvas, redraw);
 
 redraw();

@@ -1,13 +1,23 @@
+import asyncio
 import os
+from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from api.routes import router
-from api.websocket import ws_router
+from api.websocket import ws_router, sim_loop
 
 load_dotenv()
 
-app = FastAPI(title="Agent-Room Simulation Server")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = asyncio.create_task(sim_loop())
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="Agent-Room Simulation Server", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
