@@ -38,8 +38,8 @@ MAX_SPEED     = 3.0     # cells/s  velocity cap (prevents explosion)
 EXIT_RADIUS   = 1.2     # cells  distance at which agent is considered evacuated
 
 STUCK_SPEED   = 0.08   # cells/s — speed below which an agent is considered stuck
-STUCK_TICKS   = 50     # consecutive ticks at STUCK_SPEED before a kick is applied (~2.5 s)
-STUCK_KICK    = 0.8    # cells/s — random velocity kick magnitude to escape the deadlock
+STUCK_TICKS   = 20     # consecutive ticks at STUCK_SPEED before a kick is applied (~1 s)
+STUCK_KICK    = 1.5    # cells/s — kick magnitude to escape the deadlock
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -323,13 +323,21 @@ class Simulation:
                 self.evacuated += 1
             else:
                 # Stuck detection: if nearly stationary for STUCK_TICKS consecutive steps,
-                # apply a random velocity kick to escape force-balance deadlocks (e.g. corners).
+                # apply a flow-aware kick to escape force-balance deadlocks.
+                # Kick = flow-field direction (toward exit) + random perpendicular nudge.
+                # This avoids kicking straight into a wall, which gets cancelled immediately.
                 if np.hypot(ag.vr, ag.vc) < STUCK_SPEED:
                     ag.stuck_counter += 1
                     if ag.stuck_counter >= STUCK_TICKS:
-                        kick_angle = np.random.uniform(0.0, 2.0 * np.pi)
-                        ag.vr += np.sin(kick_angle) * STUCK_KICK
-                        ag.vc += np.cos(kick_angle) * STUCK_KICK
+                        d = desired_direction(self.flow, ag.row, ag.col)  # (dy, dx) unit vec
+                        sign = 1.0 if np.random.random() > 0.5 else -1.0
+                        perp = np.array([-d[1], d[0]]) * sign            # 90° rotation
+                        kick_dir = d * 0.6 + perp * 0.4
+                        kmag = float(np.linalg.norm(kick_dir))
+                        if kmag > 1e-9:
+                            kick_dir /= kmag
+                        ag.vr += float(kick_dir[0]) * STUCK_KICK
+                        ag.vc += float(kick_dir[1]) * STUCK_KICK
                         ag.stuck_counter = 0
                 else:
                     ag.stuck_counter = 0

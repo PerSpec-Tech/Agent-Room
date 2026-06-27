@@ -2,8 +2,8 @@ import { AppState } from '../state/AppState.js';
 
 const TOOLS = [
   { id: 'wall',     label: 'Wall',     key: '1', color: '#2a2a2a' },
-  { id: 'exit',     label: 'Exit',     key: '2', color: '#16a34a' },
-  { id: 'obstacle', label: 'Obstacle', key: '3', color: '#ea580c' },
+  { id: 'exit',     label: 'Exit',     key: '2', color: '#4a4a52' },
+  { id: 'obstacle', label: 'Obstacle', key: '3', color: '#6b7280' },
   { id: 'eraser',   label: 'Eraser',   key: '4', color: '#555' },
 ];
 
