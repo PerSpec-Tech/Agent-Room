@@ -254,14 +254,29 @@ body {
 #canvas-area {
   grid-area: canvas;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: auto;
-  background: var(--bg);
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: hidden;
+  background: #1a1d24;   /* matches ruler strip colour so any sub-pixel gaps blend */
 }
 
 #sim-canvas {
   display: block;
   cursor: crosshair;
-  box-shadow: 0 0 0 1px var(--border), 0 4px 24px rgba(0,0,0,0.4);
 }
+
+/* ── Dimension tooltip ── */
+#grid-tooltip {
+  position: fixed;
+  background: rgba(22, 25, 31, 0.93);
+  color: #e2e5ea;
+  font: 11px 'Courier New', monospace;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid #2e323a;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 100;
+}
+
+#grid-tooltip[hidden] { display: none; }

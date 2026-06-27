@@ -5,6 +5,11 @@ import { Toolbar } from './ui/Toolbar.js';
 import { ControlPanel } from './ui/ControlPanel.js';
 import { StatsPanel } from './ui/StatsPanel.js';
 import { SimSocket } from './network/SimSocket.js';
+import { initCellSize } from './config.js';
+
+// Compute CELL_SIZE to fill the available canvas area before the renderer
+// touches the canvas, so the initial canvas dimensions are correct.
+initCellSize();
 
 const canvas   = document.getElementById('sim-canvas');
 const renderer = new Renderer(canvas);
@@ -106,5 +111,12 @@ controls.attachSpaceKey(() => {
 
 // ── Grid editor ───────────────────────────────────────────────────────────────
 new GridEditor(canvas, redraw);
+
+// ── Responsive resize ─────────────────────────────────────────────────────────
+window.addEventListener('resize', () => {
+  initCellSize();
+  renderer.resize();
+  redraw();
+});
 
 redraw();

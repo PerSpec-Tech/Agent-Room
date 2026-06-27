@@ -29,10 +29,10 @@ MASS          = 80.0    # kg  (only affects magnitude, not qualitative behaviour
 
 A_SOC         = 2.0     # N   agent–agent repulsion magnitude
 B_SOC         = 0.3     # cells  repulsion decay length
-AGENT_RADIUS  = 0.25    # cells  physical radius per agent
+AGENT_RADIUS  = 0.4     # cells  physical radius per agent (0.4 × 0.5 m/cell = 0.2 m radius = 40 cm diameter)
 
-A_WALL        = 3.0     # N   wall repulsion magnitude
-B_WALL        = 0.2     # cells  wall repulsion decay length
+A_WALL        = 5.0     # N   wall repulsion magnitude
+B_WALL        = 0.15   # cells  wall repulsion decay length (steeper → less penetration)
 
 MAX_SPEED     = 3.0     # cells/s  velocity cap (prevents explosion)
 EXIT_RADIUS   = 1.2     # cells  distance at which agent is considered evacuated
@@ -96,12 +96,19 @@ class Simulation:
             idxs = rng.integers(0, len(spawn_cells), size=count)
             for i, idx in enumerate(idxs):
                 r, c = spawn_cells[idx]
-                dr = rng.uniform(-0.4, 0.4)
-                dc = rng.uniform(-0.4, 0.4)
+                dr, dc = 0.0, 0.0
+                for _ in range(20):
+                    tr = rng.uniform(-0.35, 0.35)
+                    tc = rng.uniform(-0.35, 0.35)
+                    nr = int(np.clip(r + tr, 0, self.grid.rows - 1))
+                    nc = int(np.clip(c + tc, 0, self.grid.cols - 1))
+                    if self.grid.is_passable(nr, nc):
+                        dr, dc = tr, tc
+                        break
                 self.agents.append(Agent(id=self._next_id, row=r + dr, col=c + dc))
                 self._next_id += 1
         else:
-            # Fall back: random passable cells
+            # Fall back: random passable cells (no jitter — cell centres are always safe)
             passable = [(r, c)
                         for r in range(self.grid.rows)
                         for c in range(self.grid.cols)
@@ -111,9 +118,7 @@ class Simulation:
             idxs = rng.integers(0, len(passable), size=count)
             for i, idx in enumerate(idxs):
                 r, c = passable[idx]
-                dr = rng.uniform(-0.4, 0.4)
-                dc = rng.uniform(-0.4, 0.4)
-                self.agents.append(Agent(id=self._next_id, row=r + dr, col=c + dc))
+                self.agents.append(Agent(id=self._next_id, row=float(r), col=float(c)))
                 self._next_id += 1
 
     # ── Step ─────────────────────────────────────────────────────────────────
@@ -165,11 +170,45 @@ class Simulation:
             force[i] += mag * grad
 
         # ── Euler integration ────────────────────────────────────────────────
+        pos_old = pos.copy()
         acc  = force / MASS
         vel  = vel + acc * dt
         speed = np.linalg.norm(vel, axis=-1, keepdims=True)
         vel  = np.where(speed > MAX_SPEED, vel / speed * MAX_SPEED, vel)
         pos  = pos + vel * dt
+
+        # ── Wall penetration correction ───────────────────────────────────
+        rows_g, cols_g = self.grid.rows, self.grid.cols
+        for i in range(n):
+            nr = int(np.clip(pos[i, 0], 0, rows_g - 1))
+            nc = int(np.clip(pos[i, 1], 0, cols_g - 1))
+            if not self.grid.is_passable(nr, nc):
+                or_ = int(np.clip(pos_old[i, 0], 0, rows_g - 1))
+                oc  = int(np.clip(pos_old[i, 1], 0, cols_g - 1))
+                # Try sliding along each axis independently
+                if self.grid.is_passable(or_, nc):
+                    pos[i, 0] = pos_old[i, 0]
+                    vel[i, 0] = 0.0
+                elif self.grid.is_passable(nr, oc):
+                    pos[i, 1] = pos_old[i, 1]
+                    vel[i, 1] = 0.0
+                else:
+                    pos[i] = pos_old[i]
+                    vel[i, 0] = 0.0
+                    vel[i, 1] = 0.0
+
+        # ── Emergency snap: if an agent is still in an impassable cell (e.g.
+        #    caught between two obstacles), teleport it to the nearest passable cell.
+        for i in range(n):
+            nr = int(np.clip(pos[i, 0], 0, rows_g - 1))
+            nc = int(np.clip(pos[i, 1], 0, cols_g - 1))
+            if not self.grid.is_passable(nr, nc):
+                snap = self._nearest_passable(nr, nc)
+                if snap is not None:
+                    pos[i, 0] = float(snap[0])
+                    pos[i, 1] = float(snap[1])
+                    vel[i, 0] = 0.0
+                    vel[i, 1] = 0.0
 
         # ── Write back & detect evacuation ──────────────────────────────────
         surviving = []
@@ -182,24 +221,35 @@ class Simulation:
             if self._at_exit(ag):
                 self.evacuated += 1
             else:
-                # Clamp in-bounds only for non-evacuated agents
-                ag.row = float(np.clip(ag.row, 0, self.grid.rows - 1))
-                ag.col = float(np.clip(ag.col, 0, self.grid.cols - 1))
+                ag.row = float(np.clip(ag.row, 0, rows_g - 1))
+                ag.col = float(np.clip(ag.col, 0, cols_g - 1))
                 surviving.append(ag)
 
         self.agents = surviving
         self.elapsed += dt
 
+    def _nearest_passable(self, r: int, c: int):
+        """BFS from (r, c) → nearest passable cell, searching up to 6 steps."""
+        from collections import deque
+        visited = {(r, c)}
+        q = deque([(r, c, 0)])
+        while q:
+            cr, cc, d = q.popleft()
+            if d > 6:
+                return None
+            if self.grid.is_passable(cr, cc):
+                return (cr, cc)
+            for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                nr, nc = cr + dr, cc + dc
+                if 0 <= nr < self.grid.rows and 0 <= nc < self.grid.cols and (nr, nc) not in visited:
+                    visited.add((nr, nc))
+                    q.append((nr, nc, d + 1))
+        return None
+
     def _at_exit(self, ag: Agent) -> bool:
-        # Distance-based check against all exit cell centres
         for er, ec in self._exit_cells:
             if np.hypot(ag.row - er, ag.col - ec) < EXIT_RADIUS:
                 return True
-        # Also catch agents that drifted fully out of bounds near an exit edge
-        if ag.row < -0.5 or ag.row > self.grid.rows - 0.5:
-            return True
-        if ag.col < -0.5 or ag.col > self.grid.cols - 0.5:
-            return True
         return False
 
     # ── Snapshot ─────────────────────────────────────────────────────────────
