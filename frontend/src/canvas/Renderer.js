@@ -31,11 +31,11 @@ export class Renderer {
     this.#drawCells();
     this.#drawGridLines();
     if (AppState.agents.length > 0) {
-      this.#updateAccum();                                    // accumulate every live frame
-      if (AppState.showHeatmap) this.#drawDensityHeatmap();
+      this.#updateAccum();
+      this.#drawDensityHeatmap();   // live: subtle overlay while agents move
       this.#drawAgents();
-    } else if (AppState.showHeatmap && this.#accumBuf) {
-      this.#drawAccumHeatmap();                              // persist after completion
+    } else if (this.#accumBuf) {
+      this.#drawAccumHeatmap();     // post-completion: high-contrast choke-point map
     }
     if (AppState.completionTime !== null && AppState.agents.length === 0 && AppState.stats.evacuated > 0) {
       this.#drawCompletionBanner();
@@ -169,13 +169,13 @@ export class Renderer {
     else if (ins.left   && !ins.right)  { gs = { x: x,         y: y + S / 2 }; ge = { x: x + S,     y: y + S / 2 }; }
 
     const grad = ctx.createLinearGradient(gs.x, gs.y, ge.x, ge.y);
-    grad.addColorStop(0, 'rgba(34,197,94,0.40)');
-    grad.addColorStop(1, 'rgba(34,197,94,0)');
+    grad.addColorStop(0, 'rgba(50,50,55,0.30)');
+    grad.addColorStop(1, 'rgba(50,50,55,0)');
     ctx.fillStyle = grad;
     ctx.fillRect(x, y, S, S);
 
-    // Bright green threshold lines on room-facing edges
-    ctx.strokeStyle = '#22c55e';
+    // Dark threshold lines on room-facing edges
+    ctx.strokeStyle = '#4a4a52';
     ctx.lineWidth   = 2;
     ctx.lineCap     = 'square';
     ctx.beginPath();
@@ -240,22 +240,57 @@ export class Renderer {
     let max = 0;
     for (let i = 0; i < this.#accumBuf.length; i++) if (this.#accumBuf[i] > max) max = this.#accumBuf[i];
     if (max === 0) return;
-    this.#renderHeatBuf(this.#accumBuf, max);
+    this.#renderHeatBuf(this.#accumBuf, max, true);
   }
 
-  #renderHeatBuf(buf, max) {
+  /**
+   * Shared heat-buffer renderer.
+   * final=false  live mode: subtle yellow→red overlay (low opacity, linear scale)
+   * final=true   post-completion: traffic-light scale with sqrt contrast + choke borders
+   */
+  #renderHeatBuf(buf, max, final = false) {
     const ctx = this.#ctx;
     const S   = CELL_SIZE;
     for (let r = 0; r < GRID_ROWS; r++) {
       for (let c = 0; c < GRID_COLS; c++) {
         const d = buf[r * GRID_COLS + c];
         if (d === 0) continue;
-        const t = d / max;
-        const g = Math.round(180 - t * 160);
-        ctx.fillStyle = `rgba(255,${g},0,${(t * 0.38).toFixed(2)})`;
-        ctx.fillRect(c * S + O, r * S + O, S, S);
+        if (final) {
+          const t = Math.sqrt(d / max);           // sqrt scale — lifts low-traffic cells
+          const hue = Math.round(55 * (1 - t));   // 55=yellow at t=0, 0=red at t=1
+          const alpha = (0.22 + t * 0.68).toFixed(2);
+          ctx.fillStyle = `hsla(${hue},100%,48%,${alpha})`;
+          ctx.fillRect(c * S + O, r * S + O, S, S);
+          // Choke-point indicator: bright border on top-25% cells
+          if (t > 0.75) {
+            ctx.strokeStyle = `rgba(200,10,10,${(0.5 + t * 0.45).toFixed(2)})`;
+            ctx.lineWidth   = 1.5;
+            ctx.strokeRect(c * S + O + 0.75, r * S + O + 0.75, S - 1.5, S - 1.5);
+          }
+        } else {
+          const t = d / max;
+          const g = Math.round(180 - t * 160);
+          ctx.fillStyle = `rgba(255,${g},0,${(t * 0.35).toFixed(2)})`;
+          ctx.fillRect(c * S + O, r * S + O, S, S);
+        }
       }
     }
+  }
+
+  /** Expose accumulated heat data for external SVG export. */
+  getAccumData() {
+    if (!this.#accumBuf) return null;
+    let max = 0;
+    for (let i = 0; i < this.#accumBuf.length; i++) if (this.#accumBuf[i] > max) max = this.#accumBuf[i];
+    return { buf: this.#accumBuf, max };
+  }
+
+  /** Download the current canvas frame as a PNG. */
+  exportPNG(filename = 'simulation.png') {
+    const a = document.createElement('a');
+    a.download = filename;
+    a.href     = this.#canvas.toDataURL('image/png');
+    a.click();
   }
 
   // ── Agents ─────────────────────────────────────────────────────────────────

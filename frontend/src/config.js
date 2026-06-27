@@ -38,7 +38,7 @@ export const CELL_COLOR = Object.freeze({
   0: '#f0ede8',
   1: '#2a2a2a',
   2: '#16a34a',
-  3: '#ea580c',
+  3: '#6b7280',   // grey — distinct from walls and floor, no heatmap clash
   4: '#3b82f6',
 });
 

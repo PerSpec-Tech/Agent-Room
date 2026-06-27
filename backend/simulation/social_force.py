@@ -36,6 +36,10 @@ B_WALL        = 0.12    # cells  steep decay so force is concentrated near surfa
 
 MAX_SPEED     = 3.0     # cells/s  velocity cap (prevents explosion)
 EXIT_RADIUS   = 1.2     # cells  distance at which agent is considered evacuated
+
+STUCK_SPEED   = 0.08   # cells/s — speed below which an agent is considered stuck
+STUCK_TICKS   = 50     # consecutive ticks at STUCK_SPEED before a kick is applied (~2.5 s)
+STUCK_KICK    = 0.8    # cells/s — random velocity kick magnitude to escape the deadlock
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -46,6 +50,7 @@ class Agent:
     col: float
     vr:  float = 0.0    # velocity row component
     vc:  float = 0.0    # velocity col component
+    stuck_counter: int = 0   # consecutive ticks below STUCK_SPEED
 
     def to_dict(self) -> dict:
         return {
@@ -317,6 +322,17 @@ class Simulation:
             if self._at_exit(ag):
                 self.evacuated += 1
             else:
+                # Stuck detection: if nearly stationary for STUCK_TICKS consecutive steps,
+                # apply a random velocity kick to escape force-balance deadlocks (e.g. corners).
+                if np.hypot(ag.vr, ag.vc) < STUCK_SPEED:
+                    ag.stuck_counter += 1
+                    if ag.stuck_counter >= STUCK_TICKS:
+                        kick_angle = np.random.uniform(0.0, 2.0 * np.pi)
+                        ag.vr += np.sin(kick_angle) * STUCK_KICK
+                        ag.vc += np.cos(kick_angle) * STUCK_KICK
+                        ag.stuck_counter = 0
+                else:
+                    ag.stuck_counter = 0
                 ag.row = float(np.clip(ag.row, 0, rows_g - 1))
                 ag.col = float(np.clip(ag.col, 0, cols_g - 1))
                 surviving.append(ag)

@@ -25,13 +25,15 @@ export class ControlPanel {
       <label class="ctrl-label">Agents
         <input id="agent-count" type="number" min="1" max="500" value="${AppState.agentCount}" />
       </label>
-      <label class="ctrl-label toggle-label">
-        <input id="heatmap-toggle" type="checkbox" ${AppState.showHeatmap ? 'checked' : ''} />
-        Heatmap <kbd>H</kbd>
-      </label>
       <hr class="ctrl-divider" />
       <button id="btn-submit" class="ctrl-btn primary">Submit Scenario</button>
       <button id="btn-clear"  class="ctrl-btn danger">Clear</button>
+      <hr class="ctrl-divider" />
+      <p class="sidebar-label">Export</p>
+      <div class="btn-row">
+        <button id="btn-png" class="ctrl-btn" title="Download canvas as PNG">&#8659; PNG</button>
+        <button id="btn-svg" class="ctrl-btn" title="Download heatmap as SVG">&#8659; SVG</button>
+      </div>
     `;
 
     document.getElementById('btn-play').addEventListener('click',  () => this.#cb.onPlay?.());
@@ -39,6 +41,8 @@ export class ControlPanel {
     document.getElementById('btn-reset').addEventListener('click', () => this.#cb.onReset?.());
     document.getElementById('btn-submit').addEventListener('click',() => this.#cb.onSubmit?.());
     document.getElementById('btn-clear').addEventListener('click', () => this.#cb.onClear?.());
+    document.getElementById('btn-png').addEventListener('click',   () => this.#cb.onDownloadPNG?.());
+    document.getElementById('btn-svg').addEventListener('click',   () => this.#cb.onDownloadSVG?.());
 
     const slider   = document.getElementById('speed-slider');
     const speedVal = document.getElementById('speed-val');
@@ -52,11 +56,6 @@ export class ControlPanel {
       AppState.agentCount = Math.max(1, parseInt(e.target.value, 10) || 50);
       this.#cb.onAgentCountChange?.(AppState.agentCount);
     });
-
-    document.getElementById('heatmap-toggle').addEventListener('change', (e) => {
-      AppState.showHeatmap = e.target.checked;
-      this.#cb.onRedraw?.();
-    });
   }
 
   attachSpaceKey(onToggle) {
@@ -64,12 +63,6 @@ export class ControlPanel {
       if (e.target.tagName === 'INPUT') return;
       if (e.code === 'Space') { e.preventDefault(); onToggle(); }
       if (e.key === 'r' || e.key === 'R') this.#cb.onReset?.();
-      if (e.key === 'h' || e.key === 'H') {
-        AppState.showHeatmap = !AppState.showHeatmap;
-        const cb = document.getElementById('heatmap-toggle');
-        if (cb) cb.checked = AppState.showHeatmap;
-        this.#cb.onRedraw?.();
-      }
     });
   }
 }

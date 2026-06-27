@@ -25,9 +25,9 @@ html, body {
 body {
   display: grid;
   grid-template:
-    "header  header" 48px
-    "sidebar canvas" 1fr
-    / 180px 1fr;
+    "header  header  header" 48px
+    "sidebar canvas  history" 1fr
+    / 180px 1fr 170px;
   height: 100vh;
   overflow: hidden;
 }
@@ -291,3 +291,123 @@ body {
 }
 
 #grid-tooltip[hidden] { display: none; }
+
+/* ── History panel ── */
+#history-panel {
+  grid-area: history;
+  background: var(--sidebar-bg);
+  border-left: 1px solid var(--border);
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+}
+
+.history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.history-save-btn-top {
+  padding: 3px 8px;
+  background: var(--accent);
+  border: none;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.history-save-btn-top:hover { opacity: 0.85; }
+
+.history-save-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 4px 0;
+}
+
+.history-name-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  background: #ffffff0a;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 11px;
+  outline: none;
+}
+
+.history-confirm-btn, .history-cancel-btn {
+  flex-shrink: 0;
+  padding: 3px 6px;
+  background: #ffffff0d;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.history-confirm-btn:hover { background: var(--success); border-color: var(--success); }
+.history-cancel-btn:hover  { color: var(--danger); border-color: var(--danger); }
+
+.history-empty {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  padding: 20px 6px;
+  line-height: 1.6;
+}
+
+.history-card {
+  background: #ffffff08;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.15s;
+  flex-shrink: 0;
+}
+
+.history-card:hover { border-color: var(--accent); }
+
+.history-thumb {
+  width: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+
+.history-card-footer {
+  display: flex;
+  align-items: center;
+  padding: 4px 6px;
+  gap: 4px;
+}
+
+.history-card-name {
+  flex: 1;
+  font-size: 11px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-delete-btn {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+  flex-shrink: 0;
+}
+
+.history-delete-btn:hover { color: var(--danger); }

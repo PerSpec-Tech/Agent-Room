@@ -4,8 +4,9 @@ import { GridEditor } from './canvas/GridEditor.js';
 import { Toolbar } from './ui/Toolbar.js';
 import { ControlPanel } from './ui/ControlPanel.js';
 import { StatsPanel } from './ui/StatsPanel.js';
+import { HistoryPanel } from './ui/HistoryPanel.js';
 import { SimSocket } from './network/SimSocket.js';
-import { initCellSize } from './config.js';
+import { initCellSize, GRID_COLS, GRID_ROWS, CELL_SIZE, CELL, CELL_COLOR } from './config.js';
 
 // Compute CELL_SIZE and GRID_COLS to fill the available canvas area.
 // clearGrid() must follow so AppState.grid has the correct column count.
@@ -15,6 +16,29 @@ AppState.clearGrid();
 const canvas   = document.getElementById('sim-canvas');
 const renderer = new Renderer(canvas);
 const stats    = new StatsPanel(document.getElementById('stats-panel'));
+
+// ── History panel (right column) ──────────────────────────────────────────────
+const historyPanel = new HistoryPanel(
+  document.getElementById('history-panel'),
+  (cells) => {
+    // Restore a saved layout into the grid
+    renderer.clearHeatmapData();
+    resetLocalState();
+    AppState.clearGrid();
+    for (let r = 0; r < GRID_ROWS && r < cells.length; r++) {
+      for (let c = 0; c < GRID_COLS && c < (cells[r]?.length ?? 0); c++) {
+        AppState.grid[r][c] = cells[r][c] ?? CELL.EMPTY;
+      }
+    }
+    redraw();
+  },
+);
+
+// The history panel's "+ Save" button fires a custom event caught here so
+// main.js can pass the current grid (HistoryPanel itself has no grid reference).
+document.getElementById('history-panel').addEventListener('history:save-request', () => {
+  historyPanel.beginSave(AppState.grid);
+});
 
 function redraw() {
   renderer.draw();
@@ -49,6 +73,68 @@ function resetLocalState() {
   AppState.agents         = [];
   AppState.completionTime = null;
   AppState.stats          = { elapsed: 0, remaining: 0, evacuated: 0 };
+}
+
+// ── SVG builder ───────────────────────────────────────────────────────────────
+// Generates an SVG of the current grid + accumulated heatmap for analysis export.
+function buildSVG() {
+  const S  = CELL_SIZE;
+  const W  = GRID_COLS * S;
+  const H  = GRID_ROWS * S;
+  const accumData = renderer.getAccumData();
+
+  const parts = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`,
+    `<rect width="${W}" height="${H}" fill="${CELL_COLOR[CELL.EMPTY]}"/>`,
+  ];
+
+  // Grid cells
+  for (let r = 0; r < GRID_ROWS; r++) {
+    for (let c = 0; c < GRID_COLS; c++) {
+      const type = AppState.grid[r][c];
+      if (type === CELL.EMPTY) continue;
+      const fill = CELL_COLOR[type] ?? CELL_COLOR[CELL.EMPTY];
+      parts.push(`<rect x="${c * S}" y="${r * S}" width="${S}" height="${S}" fill="${fill}"/>`);
+    }
+  }
+
+  // Accumulated heatmap overlay (same traffic-light scale as Renderer post-completion)
+  if (accumData && accumData.max > 0) {
+    for (let r = 0; r < GRID_ROWS; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        const d = accumData.buf[r * GRID_COLS + c];
+        if (d === 0) continue;
+        const t     = Math.sqrt(d / accumData.max);
+        const hue   = Math.round(55 * (1 - t));
+        const alpha = (0.22 + t * 0.68).toFixed(2);
+        parts.push(`<rect x="${c * S}" y="${r * S}" width="${S}" height="${S}" fill="hsl(${hue},100%,48%)" opacity="${alpha}"/>`);
+        if (t > 0.75) {
+          const ba = (0.5 + t * 0.45).toFixed(2);
+          parts.push(`<rect x="${c * S + 0.75}" y="${r * S + 0.75}" width="${S - 1.5}" height="${S - 1.5}" fill="none" stroke="rgba(200,10,10,${ba})" stroke-width="1.5"/>`);
+        }
+      }
+    }
+  }
+
+  // Stats annotation bar
+  const { elapsed, evacuated } = AppState.stats;
+  const rate  = elapsed > 0 ? (evacuated / elapsed).toFixed(1) : '—';
+  const label = `${evacuated} agents · ${elapsed.toFixed(1)} s · ${rate}/s`;
+  parts.push(`<rect x="4" y="4" width="${label.length * 6.5 + 20}" height="20" rx="3" fill="rgba(22,163,74,0.9)"/>`);
+  parts.push(`<text x="14" y="17.5" font-family="system-ui,sans-serif" font-size="11" fill="white">${label}</text>`);
+
+  parts.push('</svg>');
+  return parts.join('\n');
+}
+
+function downloadBlob(content, filename, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 // ── Control panel ─────────────────────────────────────────────────────────────
@@ -91,7 +177,6 @@ const controls = new ControlPanel(document.getElementById('controls'), {
       AppState.totalAgents  = data.agents;
       AppState.simStatus    = 'idle';
       AppState.completionTime = null;
-      // Show agents at their initial positions without starting the sim.
       AppState.agents = data.snapshot?.agents ?? [];
       AppState.stats  = {
         elapsed:   data.snapshot?.elapsed   ?? 0,
@@ -106,8 +191,13 @@ const controls = new ControlPanel(document.getElementById('controls'), {
     post('/api/sim/speed', { value }).catch(() => {});
   },
 
-  onRedraw() {
-    redraw();
+  // ── Export ────────────────────────────────────────────────────────────────
+  onDownloadPNG() {
+    renderer.exportPNG('simulation.png');
+  },
+
+  onDownloadSVG() {
+    downloadBlob(buildSVG(), 'simulation.svg', 'image/svg+xml');
   },
 });
 
