@@ -31,7 +31,7 @@ A_SOC         = 3.0     # N   agent–agent social repulsion (pre-contact avoida
 B_SOC         = 0.2     # cells  repulsion decay length
 AGENT_RADIUS  = 0.4     # cells  physical radius (0.4 × 0.5 m = 0.2 m radius = 40 cm diameter)
 
-A_WALL        = 8.0     # N   wall repulsion — must dominate agent-agent push near walls
+A_WALL        = 20.0    # N   wall repulsion — must dominate agent-agent push near walls
 B_WALL        = 0.12    # cells  steep decay so force is concentrated near surface
 
 MAX_SPEED     = 3.0     # cells/s  velocity cap (prevents explosion)
@@ -72,6 +72,43 @@ class Simulation:
         self._spawn_agents(agent_count)
 
     # ── Setup ────────────────────────────────────────────────────────────────
+
+    def _bilinear_wall(self, pos: np.ndarray):
+        """Return (boundary_dist, unit_grad) for every agent, bilinearly
+        interpolated at the agent's fractional position.
+
+        distance_transform_edt measures cell-centre to cell-centre, so the
+        physical wall boundary is 0.5 cells closer.  Subtracting 0.5 gives
+        the true gap between the agent and the solid surface.
+        """
+        rows_g, cols_g = self.grid.rows, self.grid.cols
+        rf = np.clip(pos[:, 0], 0.0, rows_g - 1.001)
+        cf = np.clip(pos[:, 1], 0.0, cols_g - 1.001)
+        r0 = rf.astype(np.int32)
+        c0 = cf.astype(np.int32)
+        r1 = np.minimum(r0 + 1, rows_g - 1)
+        c1 = np.minimum(c0 + 1, cols_g - 1)
+        fr = rf - r0
+        fc = cf - c0
+
+        w00 = (1 - fr) * (1 - fc)
+        w10 =      fr  * (1 - fc)
+        w01 = (1 - fr) *      fc
+        w11 =      fr  *      fc
+
+        dist = (self._wall_dist[r0, c0] * w00 +
+                self._wall_dist[r1, c0] * w10 +
+                self._wall_dist[r0, c1] * w01 +
+                self._wall_dist[r1, c1] * w11) - 0.5   # physical boundary distance
+
+        grad = (self._wall_grad[r0, c0] * w00[:, np.newaxis] +
+                self._wall_grad[r1, c0] * w10[:, np.newaxis] +
+                self._wall_grad[r0, c1] * w01[:, np.newaxis] +
+                self._wall_grad[r1, c1] * w11[:, np.newaxis])
+        gmag = np.linalg.norm(grad, axis=-1, keepdims=True)
+        grad = grad / np.maximum(gmag, 1e-9)
+
+        return dist.astype(np.float64), grad.astype(np.float64)
 
     def _precompute_wall_dist(self) -> np.ndarray:
         """Euclidean distance from each cell centre to nearest wall/obstacle boundary."""
@@ -193,16 +230,10 @@ class Simulation:
             unit = dr / safe_dist[:, :, np.newaxis]              # (n,n,2)
             force += (magnitude[:, :, np.newaxis] * unit).sum(axis=1)
 
-        # ── Wall repulsion (from precomputed field) ──────────────────────────
-        for i, ag in enumerate(self.agents):
-            r0 = int(np.clip(ag.row, 0, self.grid.rows - 1))
-            c0 = int(np.clip(ag.col, 0, self.grid.cols - 1))
-            d_wall = float(self._wall_dist[r0, c0])
-            if d_wall < 1e-9:
-                d_wall = 1e-9
-            mag = A_WALL * np.exp((AGENT_RADIUS - d_wall) / B_WALL)
-            grad = self._wall_grad[r0, c0]                        # points away from wall
-            force[i] += mag * grad
+        # ── Wall repulsion (bilinear boundary-corrected, vectorised) ────────────
+        d_wall_v, wall_grad_v = self._bilinear_wall(pos)
+        wall_mag = A_WALL * np.exp((AGENT_RADIUS - np.maximum(d_wall_v, 1e-9)) / B_WALL)
+        force += wall_mag[:, np.newaxis] * wall_grad_v
 
         # ── Euler integration ────────────────────────────────────────────────
         pos_old = pos.copy()
@@ -263,19 +294,17 @@ class Simulation:
                     vel[i, 0] = 0.0
                     vel[i, 1] = 0.0
 
-        # ── Radius clearance: push agents away if body overlaps any wall/obstacle ──
-        # The penetration check above only catches center-in-wall; this catches
-        # agents whose radius extends into an impassable cell.
-        for i in range(n):
-            r_i = int(np.clip(pos[i, 0], 0, rows_g - 1))
-            c_i = int(np.clip(pos[i, 1], 0, cols_g - 1))
-            d_wall = float(self._wall_dist[r_i, c_i])
-            if d_wall < AGENT_RADIUS:
-                grad = self._wall_grad[r_i, c_i]          # unit vec away from wall
-                pos[i] += grad * (AGENT_RADIUS - d_wall)
-                toward = -float(np.dot(vel[i], grad))      # positive = moving toward wall
-                if toward > 0:
-                    vel[i] += grad * toward                 # cancel wall-ward velocity component
+        # ── Radius clearance: hard-push any agent whose body overlaps a surface ──
+        # Uses the same bilinear boundary distance so the correction is
+        # sub-cell accurate (integer lookup would miss agents at cell edges).
+        d_wall_v2, wall_grad_v2 = self._bilinear_wall(pos)
+        too_close = d_wall_v2 < AGENT_RADIUS
+        if too_close.any():
+            push = np.maximum(0.0, AGENT_RADIUS - d_wall_v2)
+            pos += wall_grad_v2 * (push * too_close)[:, np.newaxis]
+            toward = -(vel * wall_grad_v2).sum(axis=-1)     # +ve = moving toward wall
+            cancel = too_close & (toward > 0)
+            vel[cancel] += wall_grad_v2[cancel] * toward[cancel, np.newaxis]
 
         # ── Write back & detect evacuation ──────────────────────────────────
         surviving = []

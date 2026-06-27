@@ -6,7 +6,8 @@ const O = RULER_SIZE;  // pixel offset — fixed regardless of CELL_SIZE
 export class Renderer {
   #canvas;
   #ctx;
-  #densityBuf = new Float32Array(GRID_ROWS * GRID_COLS);
+  #densityBuf    = new Float32Array(GRID_ROWS * GRID_COLS);
+  #accumBuf      = null;   // cumulative agent-presence per cell (persists after completion)
 
   constructor(canvas) {
     this.#canvas = canvas;
@@ -20,16 +21,24 @@ export class Renderer {
     this.#canvas.height = GRID_ROWS * CELL_SIZE + O;
   }
 
+  /** Call when the user resets or submits a new scenario to clear accumulated data. */
+  clearHeatmapData() {
+    this.#accumBuf = null;
+  }
+
   draw() {
     this.#drawRuler();
     this.#drawCells();
     this.#drawGridLines();
     if (AppState.agents.length > 0) {
+      this.#updateAccum();                                    // accumulate every live frame
       if (AppState.showHeatmap) this.#drawDensityHeatmap();
       this.#drawAgents();
+    } else if (AppState.showHeatmap && this.#accumBuf) {
+      this.#drawAccumHeatmap();                              // persist after completion
     }
     if (AppState.completionTime !== null && AppState.agents.length === 0 && AppState.stats.evacuated > 0) {
-      this.#drawCompletionOverlay();
+      this.#drawCompletionBanner();
     }
   }
 
@@ -196,6 +205,19 @@ export class Renderer {
 
   // ── Density heatmap ────────────────────────────────────────────────────────
 
+  /** Add current agent positions into the cumulative buffer. */
+  #updateAccum() {
+    if (!this.#accumBuf) this.#accumBuf = new Float32Array(GRID_ROWS * GRID_COLS);
+    for (const ag of AppState.agents) {
+      const r = Math.floor(ag.y);
+      const c = Math.floor(ag.x);
+      if (r >= 0 && r < GRID_ROWS && c >= 0 && c < GRID_COLS) {
+        this.#accumBuf[r * GRID_COLS + c]++;
+      }
+    }
+  }
+
+  /** Live per-frame density (shown while simulation runs). */
   #drawDensityHeatmap() {
     const buf = this.#densityBuf;
     buf.fill(0);
@@ -209,7 +231,19 @@ export class Renderer {
       }
     }
     if (max === 0) return;
+    this.#renderHeatBuf(buf, max);
+  }
 
+  /** Accumulated density — persists after all agents have evacuated. */
+  #drawAccumHeatmap() {
+    if (!this.#accumBuf) return;
+    let max = 0;
+    for (let i = 0; i < this.#accumBuf.length; i++) if (this.#accumBuf[i] > max) max = this.#accumBuf[i];
+    if (max === 0) return;
+    this.#renderHeatBuf(this.#accumBuf, max);
+  }
+
+  #renderHeatBuf(buf, max) {
     const ctx = this.#ctx;
     const S   = CELL_SIZE;
     for (let r = 0; r < GRID_ROWS; r++) {
@@ -271,49 +305,35 @@ export class Renderer {
     return `hsl(${hue},85%,58%)`;
   }
 
-  // ── Completion overlay ─────────────────────────────────────────────────────
+  // ── Completion banner (non-blocking) ──────────────────────────────────────
 
-  #drawCompletionOverlay() {
-    const ctx = this.#ctx;
-    const CW  = GRID_COLS * CELL_SIZE + O;
-    const CH  = GRID_ROWS * CELL_SIZE + O;
-    const cx  = CW / 2;
-    const cy  = CH / 2;
-
-    ctx.fillStyle = 'rgba(17,19,24,0.78)';
-    ctx.fillRect(0, 0, CW, CH);
-
-    ctx.strokeStyle = '#22c55e';
-    ctx.lineWidth   = 2.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy - 52, 26, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.lineCap  = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx - 11, cy - 52);
-    ctx.lineTo(cx - 3,  cy - 43);
-    ctx.lineTo(cx + 13, cy - 63);
-    ctx.stroke();
-
-    ctx.fillStyle    = '#e2e5ea';
-    ctx.font         = 'bold 20px system-ui, sans-serif';
-    ctx.textAlign    = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('All agents evacuated', cx, cy - 6);
-
-    ctx.font      = '14px system-ui, sans-serif';
-    ctx.fillStyle = '#22c55e';
+  #drawCompletionBanner() {
+    const ctx  = this.#ctx;
+    const CW   = GRID_COLS * CELL_SIZE + O;
+    const cx   = CW / 2;
     const rate = AppState.completionTime > 0
       ? (AppState.stats.evacuated / AppState.completionTime).toFixed(1)
       : '—';
-    ctx.fillText(
-      `${AppState.stats.evacuated} agents  ·  ${AppState.completionTime.toFixed(1)}s  ·  ${rate} /s`,
-      cx, cy + 22,
-    );
+    const text = `✓  ${AppState.stats.evacuated} agents · ${AppState.completionTime.toFixed(1)} s · ${rate} /s  —  Press R to reset`;
 
-    ctx.font      = '12px system-ui, sans-serif';
-    ctx.fillStyle = '#8a8f99';
-    ctx.fillText('Press R or click ↺ to run again', cx, cy + 54);
+    ctx.save();
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    const tw  = ctx.measureText(text).width;
+    const pad = 14;
+    const bw  = tw + pad * 2;
+    const bh  = 28;
+    const bx  = cx - bw / 2;
+    const by  = O + 10;
+
+    ctx.fillStyle = 'rgba(22,163,74,0.93)';
+    ctx.beginPath();
+    ctx.roundRect?.(bx, by, bw, bh, 5) ?? ctx.rect(bx, by, bw, bh);
+    ctx.fill();
+
+    ctx.fillStyle    = '#fff';
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, cx, by + bh / 2);
+    ctx.restore();
   }
 }

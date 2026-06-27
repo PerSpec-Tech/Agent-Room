@@ -1,10 +1,10 @@
 # Agent-Room
 
-Browser-based pedestrian evacuation simulator. Sketch a grid layout, place exits, obstacles and spawn zones, drop agents, and watch them evacuate in real time using the Social Force Model.
+Browser-based pedestrian evacuation simulator. Sketch a grid layout, place exits and obstacles, and watch agents auto-spawned inside the room evacuate in real time using the Social Force Model.
 
 ## Status
 
-Phases 1–5 complete and verified. Phase 6 (polish) pending.
+Phases 1–6 complete.
 
 | Phase | Description | Status |
 |-------|-------------|--------|
@@ -12,8 +12,8 @@ Phases 1–5 complete and verified. Phase 6 (polish) pending.
 | 2 | Grid editor (click/drag, tools, colours) | ✅ Done |
 | 3 | Simulation engine (grid, flow field, SFM) | ✅ Done |
 | 4 | FastAPI REST + WebSocket integration | ✅ Done |
-| 5 | Visualisation — density heatmap, agent glow, completion overlay, stats | ✅ Done |
-| 6 | Polish — keyboard shortcuts, validation, error handling, responsive | 🔲 Pending |
+| 5 | Visualisation — density heatmap, agent glow, completion banner, stats | ✅ Done |
+| 6 | Polish — auto-spawn, bilinear wall physics, heatmap persistence, responsive grid | ✅ Done |
 
 ---
 
@@ -38,12 +38,13 @@ Open **http://localhost:5173** in the browser.
 
 ## User workflow
 
-1. Select a tool from the sidebar (or press 1–5)
-2. Click/drag on the canvas to paint cells
+1. Select a tool from the sidebar (or press 1–4)
+2. Click/drag on the canvas to paint cells — draw walls around a room, place obstacles inside, and add at least one exit
 3. Set agent count in the sidebar
-4. Click **Submit Grid** — backend computes flow fields and spawns agents
+4. Click **Submit Scenario** — backend computes flow fields, auto-detects the enclosed room, and places agents inside; they appear immediately
 5. Click **▶ Play** (or press Space) — simulation starts streaming via WebSocket
 6. Press **↺ Reset** (or R) to re-run the same layout; **Clear** wipes the canvas
+7. Press **H** (or use the Heatmap checkbox) to toggle the density heatmap — it persists after completion so you can analyse bottlenecks
 
 ---
 
@@ -65,16 +66,16 @@ Agent-Room/
 │
 ├── frontend/
 │   ├── src/
-│   │   ├── config.js         # GRID_COLS/ROWS, CELL_SIZE, CELL, CELL_COLOR, TOOL_TO_CELL
+│   │   ├── config.js         # GRID_COLS (dynamic), GRID_ROWS, CELL_SIZE, CELL, CELL_COLOR
 │   │   ├── state/
-│   │   │   └── AppState.js   # Single source of truth: grid, tool, agents, stats, completionTime
+│   │   │   └── AppState.js   # Single source of truth: grid, tool, agents, stats, showHeatmap
 │   │   ├── canvas/
 │   │   │   ├── GridEditor.js # Mousedown/move painting; right-click = erase
-│   │   │   └── Renderer.js   # Cells → density heatmap → agents (glow+arrow) → completion overlay
+│   │   │   └── Renderer.js   # Cells → heatmap (live+accumulated) → agents → completion banner
 │   │   ├── ui/
 │   │   │   ├── Toolbar.js    # Tool buttons with colour swatches and keyboard shortcuts
-│   │   │   ├── ControlPanel.js  # Play/Pause/Reset, speed slider, agent count, Submit/Clear
-│   │   │   └── StatsPanel.js    # Live: time, remaining/total, evacuated, rate; completion banner
+│   │   │   ├── ControlPanel.js  # Play/Pause/Reset, speed slider, agent count, heatmap toggle
+│   │   │   └── StatsPanel.js    # Live: time, remaining/total, evacuated, rate
 │   │   ├── network/
 │   │   │   └── SimSocket.js  # WebSocket client; auto-reconnect; sets AppState on each frame
 │   │   └── main.js           # Bootstrap: wires all modules, fetch helpers, keyboard shortcuts
@@ -98,7 +99,8 @@ Agent-Room/
 | 1 | Wall     | charcoal `#2a2a2a`  | ❌ |
 | 2 | Exit     | green `#16a34a`     | ✅ (evacuation target) |
 | 3 | Obstacle | orange `#ea580c`    | ❌ |
-| 4 | Spawn    | blue `#3b82f6`      | ✅ (agent start zone) |
+
+> The Spawn cell type (4) still exists in `grid.py` for API compatibility but is no longer exposed in the UI. Agents auto-spawn in the enclosed room area instead.
 
 ---
 
@@ -114,14 +116,17 @@ F_total = F_drive + Σ F_agent_repulsion + Σ F_wall_repulsion
 |-----------|---------|
 | Driving | `mass * (v_desired − v_actual) / tau` |
 | Agent repulsion | `A_soc * exp((r_sum − dist) / B_soc) * unit_vec` |
-| Wall repulsion | `A_wall * exp((r_agent − d_wall) / B_wall) * grad_wall` |
+| Wall repulsion | `A_wall * exp((r_agent − d_boundary) / B_wall) * grad_wall` |
 
 Key implementation details:
 - **Flow fields** — multi-source BFS from all exit cells; O(1) desired direction per agent per tick
 - **Wall distance** — precomputed via `scipy.ndimage.distance_transform_edt`; gradient cached as unit vectors
-- **Pairwise forces** — NumPy-vectorised over all agents simultaneously (~1.5 ms/step for 50 agents)
+- **Bilinear wall sampling** — wall distance and gradient are bilinearly interpolated at each agent's fractional position; 0.5 subtracted to convert from cell-centre distance to physical boundary distance; prevents agents from overlapping walls at cell edges
+- **Pairwise forces** — NumPy-vectorised over all agents simultaneously
 - **Euler integration** — dt = 0.05 s; velocity capped at 3.0 cells/s
+- **Hard radius constraint** — after integration, agents within `AGENT_RADIUS` of any wall boundary are pushed clear and wall-ward velocity cancelled
 - **Exit detection** — agent removed when within 1.2 cells of any exit cell centre
+- **Auto-spawn** — border flood-fill from all exterior empty cells identifies the enclosed room interior; agents spawn only inside (exits act as flood-fill barriers)
 - **Speed scale** — controlled via `/api/sim/speed`; multiplies steps-per-frame in the WS loop
 
 ### WebSocket data frame (JSON)
@@ -141,9 +146,9 @@ Key implementation details:
 
 1. **Cell fill** — colour per cell type
 2. **Grid lines** — subtle 0.5 px lines
-3. **Density heatmap** — yellow→orange→red overlay proportional to agents/cell; reveals bottlenecks
+3. **Density heatmap** — yellow→orange→red overlay; live during simulation, accumulated (time-spent per cell) after completion; toggled with H
 4. **Agents** — HSL circles (blue=slow → green → red=fast), glow shadow, white direction arrow
-5. **Completion overlay** — dark backdrop + green checkmark + stats when all agents evacuate
+5. **Completion banner** — compact non-blocking green bar at top of canvas showing agent count, time, and evacuation rate
 
 ---
 
@@ -154,8 +159,8 @@ Key implementation details:
 | `1` | Wall tool |
 | `2` | Exit tool |
 | `3` | Obstacle tool |
-| `4` | Spawn zone tool |
-| `5` | Eraser |
+| `4` | Eraser |
+| `H` | Toggle density heatmap |
 | `Space` | Play / Pause |
 | `R` | Reset simulation |
 | Right-click on canvas | Erase cell |
@@ -166,12 +171,14 @@ Key implementation details:
 
 | Method | Path | Body | Response |
 |--------|------|------|----------|
-| POST | `/api/grid` | `{rows, cols, cells[][], agentCount}` | `{status, agents}` |
+| POST | `/api/grid` | `{rows, cols, cells[][], agentCount}` | `{status, agents, snapshot}` |
 | POST | `/api/sim/start` | — | `{status}` |
 | POST | `/api/sim/pause` | — | `{status}` |
 | POST | `/api/sim/reset` | — | `{status}` |
 | POST | `/api/sim/speed` | `{value: 0.25–8}` | `{speed}` |
 | WS | `/ws/sim` | — | frame JSON at ~30 fps |
+
+`/api/grid` returns `snapshot` (initial agent positions) so the frontend can render agents immediately before Play is pressed.
 
 ---
 
@@ -185,6 +192,8 @@ GRID_ROWS=30
 CELL_SIZE=20
 ALLOWED_ORIGIN=http://localhost:5173
 ```
+
+> `GRID_COLS` in `.env` is a fallback default. The frontend computes `GRID_COLS` dynamically on first load (height-constrained cell size, then columns filled to canvas width) so the grid always fills the available area.
 
 ---
 

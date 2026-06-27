@@ -72,18 +72,21 @@ const controls = new ControlPanel(document.getElementById('controls'), {
   async onReset() {
     try {
       await post('/api/sim/reset');
+      renderer.clearHeatmapData();
       resetLocalState();
       redraw();
     } catch (_) {}
   },
 
   onClear() {
+    renderer.clearHeatmapData();
     AppState.clearGrid();
     redraw();
   },
 
   async onSubmit() {
     try {
+      renderer.clearHeatmapData();
       const data = await post('/api/grid', AppState.toJSON());
       AppState.totalAgents  = data.agents;
       AppState.simStatus    = 'idle';
