@@ -64,11 +64,14 @@ export class HistoryPanel {
   #commit(name) {
     if (!this.#pendingSave) return;
     const thumb = this.#makeThumbnail(this.#pendingSave.cells);
+    const now   = new Date();
+    const ts    = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     this.#entries.unshift({
       id:    _nextId++,
       name:  name.trim() || `Layout ${_nextId}`,
       cells: this.#pendingSave.cells,
       thumb,
+      ts,
     });
     this.#pendingSave = null;
     this.#render();
@@ -120,6 +123,7 @@ export class HistoryPanel {
           <img class="history-thumb" src="${entry.thumb}" draggable="false" alt="" />
           <div class="history-card-footer">
             <span class="history-card-name">${this.#esc(entry.name)}</span>
+            <span class="history-card-ts">${entry.ts ?? ''}</span>
             <button class="history-delete-btn" data-id="${entry.id}" title="Delete">×</button>
           </div>
         </div>

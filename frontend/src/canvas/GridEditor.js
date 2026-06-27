@@ -94,7 +94,21 @@ export class GridEditor {
     this.#canvas.addEventListener('mousemove', (e) => {
       const { row, col } = this.#pixelToCell(e);
       this.#updateTooltip(e, row, col);
-      if (this.#painting) this.#paint(e);
+      if (this.#painting) {
+        this.#paint(e);
+      }
+      // Update hover preview cell (triggers redraw only when cell changes)
+      if (this.#inGrid(row, col)) {
+        const ct   = TOOL_TO_CELL[AppState.activeTool] ?? 0;
+        const prev = AppState.hoverCell;
+        if (!prev || prev.row !== row || prev.col !== col || prev.cellType !== ct) {
+          AppState.hoverCell = { row, col, cellType: ct };
+          if (!this.#painting) this.#onPaint();
+        }
+      } else if (AppState.hoverCell) {
+        AppState.hoverCell = null;
+        if (!this.#painting) this.#onPaint();
+      }
     });
 
     this.#canvas.addEventListener('mouseup', () => {
@@ -106,6 +120,10 @@ export class GridEditor {
       this.#painting   = false;
       this.#paintStart = null;
       this.#hideTooltip();
+      if (AppState.hoverCell) {
+        AppState.hoverCell = null;
+        this.#onPaint();
+      }
     });
 
     this.#canvas.addEventListener('contextmenu', (e) => e.preventDefault());

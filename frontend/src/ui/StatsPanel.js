@@ -18,10 +18,11 @@ export class StatsPanel {
         ? (evacuated / AppState.completionTime).toFixed(1)
         : '—';
       this.#el.innerHTML = `
-        <span class="stat"><span class="stat-label">Cleared in</span><span class="status-done">${AppState.completionTime.toFixed(1)}s</span></span>
-        <span class="stat"><span class="stat-label">Agents</span>${evacuated}</span>
-        <span class="stat"><span class="stat-label">Rate</span>${rate}/s</span>
-        <span class="stat"><span class="stat-label">Status</span><span class="status-done">done</span></span>
+        <span class="stat-dot done"></span>
+        <span class="stat"><span class="stat-label">Cleared in</span><span class="stat-value status-done">${AppState.completionTime.toFixed(1)}s</span></span>
+        <span class="stat"><span class="stat-label">Agents</span><span class="stat-value">${evacuated}</span></span>
+        <span class="stat"><span class="stat-label">Rate</span><span class="stat-value">${rate}/s</span></span>
+        <span class="stat"><span class="stat-label">Status</span><span class="status-done">done &#9733;</span></span>
       `;
       return;
     }
@@ -32,10 +33,11 @@ export class StatsPanel {
       : '—';
 
     this.#el.innerHTML = `
-      <span class="stat"><span class="stat-label">Time</span>${elapsed.toFixed(1)}s</span>
-      <span class="stat"><span class="stat-label">Remaining</span>${remainingLabel}</span>
-      <span class="stat"><span class="stat-label">Evacuated</span>${evacuated}</span>
-      <span class="stat"><span class="stat-label">Rate</span>${rate}</span>
+      <span class="stat-dot ${status}"></span>
+      <span class="stat"><span class="stat-label">Time</span><span class="stat-value">${elapsed.toFixed(1)}s</span></span>
+      <span class="stat"><span class="stat-label">Remaining</span><span class="stat-value">${remainingLabel}</span></span>
+      <span class="stat"><span class="stat-label">Evacuated</span><span class="stat-value">${evacuated}</span></span>
+      <span class="stat"><span class="stat-label">Rate</span><span class="stat-value">${rate}</span></span>
       <span class="stat"><span class="stat-label">Status</span><span class="status-${status}">${status}</span></span>
     `;
   }

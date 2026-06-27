@@ -14,14 +14,46 @@ initCellSize();
 AppState.clearGrid();
 
 const canvas   = document.getElementById('sim-canvas');
+const canvasArea = document.getElementById('canvas-area');
 const renderer = new Renderer(canvas);
 const stats    = new StatsPanel(document.getElementById('stats-panel'));
+
+// Declare controls early so redraw() can reference it safely (WS may fire before assignment)
+let controls;
+
+// ── Redraw ────────────────────────────────────────────────────────────────────
+function redraw() {
+  renderer.draw();
+  stats.render();
+  controls?.updateSimState();
+  updateCanvasGlow();
+  updateWorkflow();
+}
+
+// ── Canvas glow ───────────────────────────────────────────────────────────────
+function updateCanvasGlow() {
+  canvasArea.classList.remove('sim-running', 'sim-paused', 'sim-done');
+  const s = AppState.simStatus;
+  if (s !== 'idle') canvasArea.classList.add(`sim-${s}`);
+}
+
+// ── Workflow indicator ────────────────────────────────────────────────────────
+function updateWorkflow() {
+  const s1 = document.getElementById('wf-step-1');
+  const s2 = document.getElementById('wf-step-2');
+  const s3 = document.getElementById('wf-step-3');
+  if (!s1) return;
+  const submitted = AppState.totalAgents > 0;
+  const simActive = ['running', 'paused', 'done'].includes(AppState.simStatus);
+  s1.className = `wf-step ${submitted ? 'done' : 'active'}`;
+  s2.className = `wf-step ${simActive ? 'done' : submitted ? 'active' : ''}`;
+  s3.className = `wf-step ${simActive ? 'active' : ''}`;
+}
 
 // ── History panel (right column) ──────────────────────────────────────────────
 const historyPanel = new HistoryPanel(
   document.getElementById('history-panel'),
   (cells) => {
-    // Restore a saved layout into the grid
     renderer.clearHeatmapData();
     resetLocalState();
     AppState.clearGrid();
@@ -34,16 +66,9 @@ const historyPanel = new HistoryPanel(
   },
 );
 
-// The history panel's "+ Save" button fires a custom event caught here so
-// main.js can pass the current grid (HistoryPanel itself has no grid reference).
 document.getElementById('history-panel').addEventListener('history:save-request', () => {
   historyPanel.beginSave(AppState.grid);
 });
-
-function redraw() {
-  renderer.draw();
-  stats.render();
-}
 
 // ── WebSocket ─────────────────────────────────────────────────────────────────
 const socket = new SimSocket(redraw);
@@ -76,7 +101,6 @@ function resetLocalState() {
 }
 
 // ── SVG builder ───────────────────────────────────────────────────────────────
-// Generates an SVG of the current grid + accumulated heatmap for analysis export.
 function buildSVG() {
   const S  = CELL_SIZE;
   const W  = GRID_COLS * S;
@@ -88,7 +112,6 @@ function buildSVG() {
     `<rect width="${W}" height="${H}" fill="${CELL_COLOR[CELL.EMPTY]}"/>`,
   ];
 
-  // Grid cells
   for (let r = 0; r < GRID_ROWS; r++) {
     for (let c = 0; c < GRID_COLS; c++) {
       const type = AppState.grid[r][c];
@@ -98,7 +121,6 @@ function buildSVG() {
     }
   }
 
-  // Accumulated heatmap overlay (same traffic-light scale as Renderer post-completion)
   if (accumData && accumData.max > 0) {
     for (let r = 0; r < GRID_ROWS; r++) {
       for (let c = 0; c < GRID_COLS; c++) {
@@ -116,7 +138,6 @@ function buildSVG() {
     }
   }
 
-  // Stats annotation bar
   const { elapsed, evacuated } = AppState.stats;
   const rate  = elapsed > 0 ? (evacuated / elapsed).toFixed(1) : '—';
   const label = `${evacuated} agents · ${elapsed.toFixed(1)} s · ${rate}/s`;
@@ -138,12 +159,12 @@ function downloadBlob(content, filename, mimeType) {
 }
 
 // ── Control panel ─────────────────────────────────────────────────────────────
-const controls = new ControlPanel(document.getElementById('controls'), {
+controls = new ControlPanel(document.getElementById('controls'), {
   async onPlay() {
     try {
       await post('/api/sim/start');
       AppState.simStatus = 'running';
-      stats.render();
+      redraw();
     } catch (_) {}
   },
 
@@ -151,7 +172,7 @@ const controls = new ControlPanel(document.getElementById('controls'), {
     try {
       await post('/api/sim/pause');
       AppState.simStatus = 'paused';
-      stats.render();
+      redraw();
     } catch (_) {}
   },
 
@@ -160,6 +181,18 @@ const controls = new ControlPanel(document.getElementById('controls'), {
       await post('/api/sim/reset');
       renderer.clearHeatmapData();
       resetLocalState();
+      redraw();
+    } catch (_) {}
+  },
+
+  async onReplay() {
+    try {
+      await post('/api/sim/reset');
+      renderer.clearHeatmapData();
+      resetLocalState();
+      redraw();
+      await post('/api/sim/start');
+      AppState.simStatus = 'running';
       redraw();
     } catch (_) {}
   },
@@ -191,7 +224,6 @@ const controls = new ControlPanel(document.getElementById('controls'), {
     post('/api/sim/speed', { value }).catch(() => {});
   },
 
-  // ── Export ────────────────────────────────────────────────────────────────
   onDownloadPNG() {
     renderer.exportPNG('simulation.png');
   },
@@ -205,12 +237,12 @@ controls.attachSpaceKey(() => {
   if (AppState.simStatus === 'running') {
     post('/api/sim/pause').then(() => {
       AppState.simStatus = 'paused';
-      stats.render();
+      redraw();
     }).catch(() => {});
   } else {
     post('/api/sim/start').then(() => {
       AppState.simStatus = 'running';
-      stats.render();
+      redraw();
     }).catch(() => {});
   }
 });

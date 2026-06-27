@@ -1,16 +1,21 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --bg:          #111318;
-  --sidebar-bg:  #1c1f26;
-  --header-bg:   #16191f;
-  --border:      #2e323a;
-  --text:        #e2e5ea;
-  --muted:       #8a8f99;
-  --accent:      #4f8ef7;
-  --success:     #22c55e;
-  --warning:     #f59e0b;
-  --danger:      #ef4444;
+  --bg:           #0d1017;
+  --sidebar-bg:   #161921;
+  --header-bg:    #13161d;
+  --border:       #252930;
+  --border-hi:    #3a3f4a;
+  --text:         #dde1e8;
+  --muted:        #6b7280;
+  --subtle:       #3d4350;
+  --accent:       #3b82f6;
+  --accent-glow:  rgba(59,130,246,0.25);
+  --success:      #22c55e;
+  --success-glow: rgba(34,197,94,0.20);
+  --warning:      #f59e0b;
+  --danger:       #ef4444;
+  --done:         #eab308;
 }
 
 html, body {
@@ -41,6 +46,7 @@ body {
   align-items: center;
   padding: 0 16px;
   gap: 24px;
+  position: relative;
 }
 
 .brand {
@@ -74,7 +80,7 @@ body {
 .status-idle    { color: var(--muted); }
 .status-running { color: var(--success); }
 .status-paused  { color: var(--warning); }
-.status-done    { color: var(--success); font-weight: 600; }
+.status-done    { color: var(--done); font-weight: 600; }
 
 /* ── Sidebar ── */
 #sidebar {
@@ -117,8 +123,9 @@ body {
 .tool-btn:hover { background: #ffffff10; }
 
 .tool-btn.active {
-  background: #ffffff18;
-  border-color: var(--border);
+  background: #ffffff14;
+  border-color: transparent;
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .tool-swatch {
@@ -411,3 +418,213 @@ body {
 }
 
 .history-delete-btn:hover { color: var(--danger); }
+
+/* ── History card timestamp ── */
+.history-card-ts {
+  font-size: 9px;
+  color: var(--subtle);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── History card slide-in + hover lift ── */
+@keyframes slideDown {
+  from { opacity: 0; transform: translateY(-8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.history-card {
+  animation: slideDown 0.2s ease-out;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.history-card:hover {
+  border-color: var(--accent);
+  box-shadow: 0 3px 10px rgba(0,0,0,0.5);
+  transform: translateY(-1px);
+}
+
+/* ── Workflow step indicator ── */
+#workflow-indicator {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.wf-step {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 3px;
+  color: var(--subtle);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  transition: color 0.25s, background 0.25s;
+}
+.wf-step.active {
+  color: var(--text);
+  background: rgba(255,255,255,0.05);
+}
+.wf-step.done { color: var(--success); }
+.wf-num {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.wf-step.active .wf-num {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.wf-step.done .wf-num {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+}
+.wf-arrow {
+  color: var(--subtle);
+  font-size: 9px;
+  flex-shrink: 0;
+}
+
+/* ── Status dot (header) ── */
+.stat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  align-self: center;
+}
+.stat-dot.idle    { background: var(--subtle); }
+.stat-dot.running { background: var(--success); animation: dot-pulse 1.5s ease-in-out infinite; }
+.stat-dot.paused  { background: var(--warning); }
+.stat-dot.done    { background: var(--done); }
+
+@keyframes dot-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.25; }
+}
+
+/* ── Stat values — monospace for live numbers ── */
+.stat-value {
+  font-family: 'Courier New', Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Play/Pause dominant button ── */
+.play-btn {
+  width: 100%;
+  padding: 8px 12px;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: opacity 0.15s, background 0.2s, border-color 0.2s;
+}
+.play-btn:hover { opacity: 0.88; }
+.play-btn.running {
+  background: var(--warning);
+  border-color: var(--warning);
+  animation: btn-pulse 2s ease-in-out infinite;
+}
+.play-btn.paused {
+  background: transparent;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.play-btn.done {
+  background: var(--success);
+  border-color: var(--success);
+}
+
+@keyframes btn-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245,158,11,0.35); }
+  50%       { box-shadow: 0 0 0 6px rgba(245,158,11,0); }
+}
+
+/* ── Submit button (secondary accent, step-2 primary action) ── */
+.submit-btn {
+  width: 100%;
+  padding: 6px 12px;
+  background: transparent;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: center;
+  transition: background 0.15s;
+  margin-bottom: 4px;
+}
+.submit-btn:hover { background: rgba(59,130,246,0.12); }
+
+/* ── Speed pills ── */
+.speed-pills {
+  display: flex;
+  gap: 3px;
+  margin-bottom: 4px;
+}
+.speed-pill {
+  flex: 1;
+  padding: 4px 0;
+  background: #ffffff0d;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: center;
+  transition: background 0.1s, color 0.1s, border-color 0.1s;
+}
+.speed-pill:hover { background: #ffffff1a; color: var(--text); border-color: var(--border-hi); }
+.speed-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* ── Speed label spacing ── */
+.speed-label {
+  margin-top: 10px;
+  margin-bottom: 4px;
+}
+
+/* ── Tool icon SVG ── */
+.tool-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  opacity: 0.65;
+}
+.tool-btn.active .tool-icon,
+.tool-btn:hover  .tool-icon { opacity: 1; }
+
+/* ── Canvas glow by sim state ── */
+@keyframes canvas-pulse {
+  0%, 100% { box-shadow: inset 0 0 0 2px rgba(59,130,246,0.25); }
+  50%       { box-shadow: inset 0 0 0 2px rgba(59,130,246,0.65); }
+}
+#canvas-area.sim-running { animation: canvas-pulse 2s ease-in-out infinite; }
+#canvas-area.sim-paused  { box-shadow: inset 0 0 0 2px rgba(245,158,11,0.45); }
+#canvas-area.sim-done    { box-shadow: inset 0 0 0 2px rgba(34,197,94,0.5); }

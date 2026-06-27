@@ -30,6 +30,7 @@ export class Renderer {
     this.#drawRuler();
     this.#drawCells();
     this.#drawGridLines();
+    this.#drawHoverPreview();
     if (AppState.agents.length > 0) {
       this.#updateAccum();
       this.#drawDensityHeatmap();   // live: subtle overlay while agents move
@@ -40,6 +41,7 @@ export class Renderer {
     if (AppState.completionTime !== null && AppState.agents.length === 0 && AppState.stats.evacuated > 0) {
       this.#drawCompletionBanner();
     }
+    this.#drawEmptyState();
   }
 
   // ── Ruler ──────────────────────────────────────────────────────────────────
@@ -338,6 +340,68 @@ export class Renderer {
     const t   = Math.min(speed / 1.5, 1);
     const hue = Math.round(220 - t * 220);
     return `hsl(${hue},85%,58%)`;
+  }
+
+  // ── Hover paint preview ───────────────────────────────────────────────────
+
+  #drawHoverPreview() {
+    const h = AppState.hoverCell;
+    if (!h) return;
+    const ctx = this.#ctx;
+    const S   = CELL_SIZE;
+    const x   = h.col * S + O;
+    const y   = h.row * S + O;
+    ctx.save();
+    if (AppState.activeTool === 'eraser') {
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.fillRect(x, y, S, S);
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, S - 1, S - 1);
+    } else {
+      ctx.globalAlpha = 0.4;
+      ctx.fillStyle = CELL_COLOR[h.cellType] ?? '#888';
+      ctx.fillRect(x, y, S, S);
+    }
+    ctx.restore();
+  }
+
+  // ── Empty-state guidance overlay ──────────────────────────────────────────
+
+  #drawEmptyState() {
+    for (const row of AppState.grid) {
+      for (const cell of row) {
+        if (cell !== CELL.EMPTY) return;
+      }
+    }
+    const ctx = this.#ctx;
+    const S   = CELL_SIZE;
+    const cx  = (GRID_COLS * S + O) / 2;
+    const cy  = (GRID_ROWS * S + O) / 2;
+    const bw  = 240;
+    const bh  = 68;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(13,16,23,0.78)';
+    ctx.beginPath();
+    ctx.roundRect?.(cx - bw / 2, cy - bh / 2, bw, bh, 8) ?? ctx.rect(cx - bw / 2, cy - bh / 2, bw, bh);
+    ctx.fill();
+
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+
+    ctx.fillStyle = 'rgba(221,225,232,0.75)';
+    ctx.font      = '600 12px system-ui, sans-serif';
+    ctx.fillText('Draw walls to define a room,', cx, cy - 13);
+
+    ctx.fillStyle = 'rgba(221,225,232,0.55)';
+    ctx.font      = '11px system-ui, sans-serif';
+    ctx.fillText('place at least one exit, then Submit.', cx, cy + 5);
+
+    ctx.fillStyle = 'rgba(107,114,128,0.75)';
+    ctx.font      = '10px system-ui, sans-serif';
+    ctx.fillText('Keys: 1 Wall · 2 Exit · 3 Obstacle · 4 Erase', cx, cy + 23);
+    ctx.restore();
   }
 
   // ── Completion banner (non-blocking) ──────────────────────────────────────

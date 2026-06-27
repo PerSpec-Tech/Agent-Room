@@ -146,12 +146,31 @@ Positions are integrated with a simple Euler step (`Δt ≈ 0.05s`). When an age
 - [ ] Spawn agents randomly in empty cells on sim start (or let user paint a spawn zone)
 
 ### Phase 6 — Polish & Robustness
-- [ ] Validation: warn if no exits placed before starting sim
-- [ ] Handle disconnected WebSocket (auto-reconnect with exponential back-off)
-- [ ] Keyboard shortcuts: `Space` = play/pause, `R` = reset, `1–5` = tool select
-- [ ] Grid clear button
-- [ ] Responsive layout that scales the canvas to the viewport
-- [ ] CORS locked to env-configured origin for any non-local deployment
+- [x] Validation: warn if no exits placed before starting sim
+- [x] Handle disconnected WebSocket (auto-reconnect with exponential back-off)
+- [x] Keyboard shortcuts: `Space` = play/pause, `R` = reset, `1–4` = tool select
+- [x] Grid clear button
+- [x] Responsive layout that scales the canvas to the viewport
+- [x] CORS locked to env-configured origin for any non-local deployment
+
+### Phase 7 — Post-MVP Additions
+- [x] In-app history panel (right column) with thumbnail cards and user-typed names
+- [x] PNG and SVG export of canvas + heatmap
+- [x] Always-on heatmap; post-completion traffic-light scale (sqrt-contrast) + choke-point red borders
+- [x] Stuck-agent fix: flow-field-aware kick (60% exit direction + 40% perpendicular) after 20 consecutive low-speed ticks
+- [x] Obstacle colour → grey (#6b7280); exit threshold lines → dark charcoal (#4a4a52)
+- [x] Density ruler overlay on canvas edges (metres scale)
+- [x] Bilinear wall-distance sampling for smoother wall physics
+
+### Phase 8 — UI Redesign
+- [ ] **A** CSS design tokens update + typography scale (monospace stat values, type scale)
+- [ ] **B** Workflow step indicator (Draw → Submit → Simulate) centered in header
+- [ ] **C** Dominant Play/Pause toggle button; speed control as 5 discrete pills (¼× ½× 1× 2× 4×); canvas border glow by sim state
+- [ ] **D** SVG icons for tool buttons; left accent bar for active tool
+- [ ] **E** Empty-state guidance overlay on blank canvas
+- [ ] **F** Pulsing status dot in header (blue running, amber paused, gold done)
+- [ ] **G** History card improvements (timestamp, slide-in animation, hover lift)
+- [ ] **H** Cursor paint preview — ghost cell under cursor while in draw mode
 
 ---
 
