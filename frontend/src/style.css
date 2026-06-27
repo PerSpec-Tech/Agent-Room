@@ -214,6 +214,17 @@ body {
   min-width: 26px;
 }
 
+.toggle-label {
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggle-label input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 13px;
+  height: 13px;
+}
+
 .ctrl-divider {
   border: none;
   border-top: 1px solid var(--border);

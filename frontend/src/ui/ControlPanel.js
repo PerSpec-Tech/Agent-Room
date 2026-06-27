@@ -25,8 +25,12 @@ export class ControlPanel {
       <label class="ctrl-label">Agents
         <input id="agent-count" type="number" min="1" max="500" value="${AppState.agentCount}" />
       </label>
+      <label class="ctrl-label toggle-label">
+        <input id="heatmap-toggle" type="checkbox" ${AppState.showHeatmap ? 'checked' : ''} />
+        Heatmap <kbd>H</kbd>
+      </label>
       <hr class="ctrl-divider" />
-      <button id="btn-submit" class="ctrl-btn primary">Submit Grid</button>
+      <button id="btn-submit" class="ctrl-btn primary">Submit Scenario</button>
       <button id="btn-clear"  class="ctrl-btn danger">Clear</button>
     `;
 
@@ -48,6 +52,11 @@ export class ControlPanel {
       AppState.agentCount = Math.max(1, parseInt(e.target.value, 10) || 50);
       this.#cb.onAgentCountChange?.(AppState.agentCount);
     });
+
+    document.getElementById('heatmap-toggle').addEventListener('change', (e) => {
+      AppState.showHeatmap = e.target.checked;
+      this.#cb.onRedraw?.();
+    });
   }
 
   attachSpaceKey(onToggle) {
@@ -55,6 +64,12 @@ export class ControlPanel {
       if (e.target.tagName === 'INPUT') return;
       if (e.code === 'Space') { e.preventDefault(); onToggle(); }
       if (e.key === 'r' || e.key === 'R') this.#cb.onReset?.();
+      if (e.key === 'h' || e.key === 'H') {
+        AppState.showHeatmap = !AppState.showHeatmap;
+        const cb = document.getElementById('heatmap-toggle');
+        if (cb) cb.checked = AppState.showHeatmap;
+        this.#cb.onRedraw?.();
+      }
     });
   }
 }

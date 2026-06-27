@@ -18,7 +18,7 @@ All positions are in cell units (float).  Time step dt = 0.05 s.
 import numpy as np
 from dataclasses import dataclass, field
 from typing import Optional
-from .grid import Grid, EXIT
+from .grid import Grid, EMPTY, EXIT
 from .flow_field import build_flow_field, desired_direction
 
 # ── Model constants ──────────────────────────────────────────────────────────
@@ -27,12 +27,12 @@ V_DESIRED     = 1.2     # cells/s  preferred walking speed
 TAU           = 0.5     # s   relaxation time (how fast agent accelerates)
 MASS          = 80.0    # kg  (only affects magnitude, not qualitative behaviour)
 
-A_SOC         = 2.0     # N   agent–agent repulsion magnitude
-B_SOC         = 0.3     # cells  repulsion decay length
-AGENT_RADIUS  = 0.4     # cells  physical radius per agent (0.4 × 0.5 m/cell = 0.2 m radius = 40 cm diameter)
+A_SOC         = 3.0     # N   agent–agent social repulsion (pre-contact avoidance)
+B_SOC         = 0.2     # cells  repulsion decay length
+AGENT_RADIUS  = 0.4     # cells  physical radius (0.4 × 0.5 m = 0.2 m radius = 40 cm diameter)
 
-A_WALL        = 5.0     # N   wall repulsion magnitude
-B_WALL        = 0.15   # cells  wall repulsion decay length (steeper → less penetration)
+A_WALL        = 8.0     # N   wall repulsion — must dominate agent-agent push near walls
+B_WALL        = 0.12    # cells  steep decay so force is concentrated near surface
 
 MAX_SPEED     = 3.0     # cells/s  velocity cap (prevents explosion)
 EXIT_RADIUS   = 1.2     # cells  distance at which agent is considered evacuated
@@ -88,38 +88,73 @@ class Simulation:
         mag = np.hypot(gy, gx) + 1e-9
         return np.stack([gy / mag, gx / mag], axis=-1).astype(np.float32)
 
+    def _enclosed_spawn_cells(self) -> list:
+        """Return EMPTY cells that are enclosed by walls — unreachable from the
+        grid border without crossing a wall, obstacle, or exit cell."""
+        from collections import deque
+        rows, cols = self.grid.rows, self.grid.cols
+
+        # Flood-fill outward from every EMPTY cell on the grid border.
+        # Exits and walls act as barriers so interior cells stay unmarked.
+        outside: set = set()
+        q: deque = deque()
+        for r in range(rows):
+            for c in range(cols):
+                if (r in (0, rows - 1) or c in (0, cols - 1)):
+                    if int(self.grid.cells[r, c]) == EMPTY and (r, c) not in outside:
+                        outside.add((r, c))
+                        q.append((r, c))
+
+        while q:
+            r, c = q.popleft()
+            for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                nr, nc = r + dr, c + dc
+                if (0 <= nr < rows and 0 <= nc < cols
+                        and (nr, nc) not in outside
+                        and int(self.grid.cells[nr, nc]) == EMPTY):
+                    outside.add((nr, nc))
+                    q.append((nr, nc))
+
+        return [(r, c) for r in range(rows) for c in range(cols)
+                if int(self.grid.cells[r, c]) == EMPTY and (r, c) not in outside]
+
     def _spawn_agents(self, count: int) -> None:
-        spawn_cells = self.grid.spawn_cells()
         rng = np.random.default_rng(42)
 
-        if spawn_cells:
-            idxs = rng.integers(0, len(spawn_cells), size=count)
-            for i, idx in enumerate(idxs):
-                r, c = spawn_cells[idx]
-                dr, dc = 0.0, 0.0
-                for _ in range(20):
-                    tr = rng.uniform(-0.35, 0.35)
-                    tc = rng.uniform(-0.35, 0.35)
-                    nr = int(np.clip(r + tr, 0, self.grid.rows - 1))
-                    nc = int(np.clip(c + tc, 0, self.grid.cols - 1))
-                    if self.grid.is_passable(nr, nc):
-                        dr, dc = tr, tc
-                        break
-                self.agents.append(Agent(id=self._next_id, row=r + dr, col=c + dc))
-                self._next_id += 1
-        else:
-            # Fall back: random passable cells (no jitter — cell centres are always safe)
-            passable = [(r, c)
-                        for r in range(self.grid.rows)
-                        for c in range(self.grid.cols)
-                        if self.grid.is_passable(r, c)]
-            if not passable:
-                return
-            idxs = rng.integers(0, len(passable), size=count)
-            for i, idx in enumerate(idxs):
-                r, c = passable[idx]
-                self.agents.append(Agent(id=self._next_id, row=float(r), col=float(c)))
-                self._next_id += 1
+        # Prefer explicit spawn zones; fall back to auto-detected enclosed area.
+        explicit = self.grid.spawn_cells()
+        candidates = explicit if explicit else self._enclosed_spawn_cells()
+
+        # Keep only cells with enough wall clearance for the agent body.
+        candidates = [(r, c) for r, c in candidates
+                      if float(self._wall_dist[r, c]) >= AGENT_RADIUS]
+
+        if not candidates:
+            # Last resort: any passable non-exit cell (open plan with no walls).
+            candidates = [(r, c)
+                          for r in range(self.grid.rows)
+                          for c in range(self.grid.cols)
+                          if self.grid.is_passable(r, c)
+                          and int(self.grid.cells[r, c]) != EXIT]
+        if not candidates:
+            return
+
+        idxs = rng.integers(0, len(candidates), size=count)
+        for idx in idxs:
+            r, c = candidates[idx]
+            dr, dc = 0.0, 0.0
+            for _ in range(20):
+                tr = rng.uniform(-0.35, 0.35)
+                tc = rng.uniform(-0.35, 0.35)
+                nr = int(np.clip(r + tr, 0, self.grid.rows - 1))
+                nc = int(np.clip(c + tc, 0, self.grid.cols - 1))
+                if (self.grid.is_passable(nr, nc)
+                        and int(self.grid.cells[nr, nc]) != EXIT
+                        and float(self._wall_dist[nr, nc]) >= AGENT_RADIUS):
+                    dr, dc = tr, tc
+                    break
+            self.agents.append(Agent(id=self._next_id, row=r + dr, col=c + dc))
+            self._next_id += 1
 
     # ── Step ─────────────────────────────────────────────────────────────────
 
@@ -127,7 +162,7 @@ class Simulation:
         if not self.agents:
             return
 
-        dt = DT * self.speed_scale
+        dt = DT  # fixed; speed is controlled by n_steps in the WS loop, not dt
         n  = len(self.agents)
 
         # Collect state into arrays for vectorised ops
@@ -177,6 +212,24 @@ class Simulation:
         vel  = np.where(speed > MAX_SPEED, vel / speed * MAX_SPEED, vel)
         pos  = pos + vel * dt
 
+        # ── Hard body separation — geometric constraint, not just a force ─────
+        # Iterating once is enough for small overlaps; deeper overlaps are rare
+        # after the force step already included repulsion.
+        if n > 1:
+            sep_dr  = pos[:, np.newaxis, :] - pos[np.newaxis, :, :]   # (n,n,2)
+            sep_d   = np.linalg.norm(sep_dr, axis=-1)                  # (n,n)
+            np.fill_diagonal(sep_d, np.inf)
+            min_sep = 2.0 * AGENT_RADIUS
+            overlap = np.maximum(0.0, min_sep - sep_d)                 # (n,n)
+            np.fill_diagonal(overlap, 0.0)
+            if overlap.any():
+                safe_d   = np.where(sep_d < 1e-9, 1e-9, sep_d)
+                unit_sep = sep_dr / safe_d[:, :, np.newaxis]           # (n,n,2)
+                # Push each agent by half the overlap in the separation direction
+                pos += (overlap[:, :, np.newaxis] * unit_sep).sum(axis=1) * 0.5
+                # Dampen velocity of agents that were in contact to prevent bounce
+                vel[np.any(overlap > 0.0, axis=1)] *= 0.85
+
         # ── Wall penetration correction ───────────────────────────────────
         rows_g, cols_g = self.grid.rows, self.grid.cols
         for i in range(n):
@@ -209,6 +262,20 @@ class Simulation:
                     pos[i, 1] = float(snap[1])
                     vel[i, 0] = 0.0
                     vel[i, 1] = 0.0
+
+        # ── Radius clearance: push agents away if body overlaps any wall/obstacle ──
+        # The penetration check above only catches center-in-wall; this catches
+        # agents whose radius extends into an impassable cell.
+        for i in range(n):
+            r_i = int(np.clip(pos[i, 0], 0, rows_g - 1))
+            c_i = int(np.clip(pos[i, 1], 0, cols_g - 1))
+            d_wall = float(self._wall_dist[r_i, c_i])
+            if d_wall < AGENT_RADIUS:
+                grad = self._wall_grad[r_i, c_i]          # unit vec away from wall
+                pos[i] += grad * (AGENT_RADIUS - d_wall)
+                toward = -float(np.dot(vel[i], grad))      # positive = moving toward wall
+                if toward > 0:
+                    vel[i] += grad * toward                 # cancel wall-ward velocity component
 
         # ── Write back & detect evacuation ──────────────────────────────────
         surviving = []

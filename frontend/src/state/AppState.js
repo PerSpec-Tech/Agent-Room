@@ -11,6 +11,7 @@ export const AppState = {
   agents: [],
   agentCount: 50,
   speed: 1,
+  showHeatmap: true,
   stats: { elapsed: 0, remaining: 0, evacuated: 0 },
   totalAgents: 0,       // set when grid is submitted
   completionTime: null, // set (seconds) when all agents evacuate

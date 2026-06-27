@@ -1,11 +1,10 @@
 import { AppState } from '../state/AppState.js';
 
 const TOOLS = [
-  { id: 'wall',     label: 'Wall',      key: '1', color: '#2a2a2a' },
-  { id: 'exit',     label: 'Exit',      key: '2', color: '#16a34a' },
-  { id: 'obstacle', label: 'Obstacle',  key: '3', color: '#ea580c' },
-  { id: 'agent',    label: 'Spawn',     key: '4', color: '#3b82f6' },
-  { id: 'eraser',   label: 'Eraser',    key: '5', color: '#555' },
+  { id: 'wall',     label: 'Wall',     key: '1', color: '#2a2a2a' },
+  { id: 'exit',     label: 'Exit',     key: '2', color: '#16a34a' },
+  { id: 'obstacle', label: 'Obstacle', key: '3', color: '#ea580c' },
+  { id: 'eraser',   label: 'Eraser',   key: '4', color: '#555' },
 ];
 
 export class Toolbar {
@@ -53,7 +52,7 @@ export class Toolbar {
   #attachKeyboard() {
     document.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
-      const map = { '1': 'wall', '2': 'exit', '3': 'obstacle', '4': 'agent', '5': 'eraser' };
+      const map = { '1': 'wall', '2': 'exit', '3': 'obstacle', '4': 'eraser' };
       if (map[e.key]) this.#select(map[e.key]);
     });
   }

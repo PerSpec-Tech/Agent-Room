@@ -29,7 +29,8 @@ async def submit_grid(payload: GridPayload):
     state.store_grid({"rows": payload.rows, "cols": payload.cols, "cells": payload.cells})
     state.sim     = Simulation(grid, agent_count=payload.agentCount)
     state.running = False
-    return {"status": "ok", "agents": len(state.sim.agents)}
+    snap = state.sim.snapshot()
+    return {"status": "ok", "agents": len(state.sim.agents), "snapshot": snap}
 
 
 @router.post("/sim/start")

@@ -7,9 +7,10 @@ import { StatsPanel } from './ui/StatsPanel.js';
 import { SimSocket } from './network/SimSocket.js';
 import { initCellSize } from './config.js';
 
-// Compute CELL_SIZE to fill the available canvas area before the renderer
-// touches the canvas, so the initial canvas dimensions are correct.
+// Compute CELL_SIZE and GRID_COLS to fill the available canvas area.
+// clearGrid() must follow so AppState.grid has the correct column count.
 initCellSize();
+AppState.clearGrid();
 
 const canvas   = document.getElementById('sim-canvas');
 const renderer = new Renderer(canvas);
@@ -84,14 +85,26 @@ const controls = new ControlPanel(document.getElementById('controls'), {
   async onSubmit() {
     try {
       const data = await post('/api/grid', AppState.toJSON());
-      AppState.totalAgents = data.agents;
-      resetLocalState();
+      AppState.totalAgents  = data.agents;
+      AppState.simStatus    = 'idle';
+      AppState.completionTime = null;
+      // Show agents at their initial positions without starting the sim.
+      AppState.agents = data.snapshot?.agents ?? [];
+      AppState.stats  = {
+        elapsed:   data.snapshot?.elapsed   ?? 0,
+        remaining: data.snapshot?.remaining ?? 0,
+        evacuated: data.snapshot?.evacuated ?? 0,
+      };
       redraw();
     } catch (_) {}
   },
 
   onSpeedChange(value) {
     post('/api/sim/speed', { value }).catch(() => {});
+  },
+
+  onRedraw() {
+    redraw();
   },
 });
 

@@ -25,7 +25,7 @@ export class Renderer {
     this.#drawCells();
     this.#drawGridLines();
     if (AppState.agents.length > 0) {
-      this.#drawDensityHeatmap();
+      if (AppState.showHeatmap) this.#drawDensityHeatmap();
       this.#drawAgents();
     }
     if (AppState.completionTime !== null && AppState.agents.length === 0 && AppState.stats.evacuated > 0) {
