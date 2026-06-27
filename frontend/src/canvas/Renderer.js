@@ -339,15 +339,21 @@ export class Renderer {
   // ── Agents ─────────────────────────────────────────────────────────────────
 
   #drawAgents() {
-    const ctx = this.#ctx;
-    const S   = CELL_SIZE;
-    const AR  = S * 0.4;  // visual radius matches physics AGENT_RADIUS (0.4 cells)
+    const ctx       = this.#ctx;
+    const S         = CELL_SIZE;
+    const hasGroups = (AppState.scenarioGroups?.length ?? 0) > 0;
     ctx.save();
     for (const ag of AppState.agents) {
       const x     = ag.x * S + S / 2 + O;
       const y     = ag.y * S + S / 2 + O;
       const speed = Math.hypot(ag.vx, ag.vy);
-      const color = this.#speedColor(speed);
+
+      // When groups are active: colour by group and scale radius by group's physical size
+      const groupCfg = hasGroups
+        ? AppState.scenarioGroups.find(g => g.id === ag.group_id) ?? null
+        : null;
+      const AR    = S * (groupCfg?.radius ?? 0.4);
+      const color = groupCfg ? this.#groupColor(ag.group_id) : this.#speedColor(speed);
 
       ctx.shadowColor = color;
       ctx.shadowBlur  = 5;
@@ -381,6 +387,13 @@ export class Renderer {
     const t   = Math.min(speed / 1.5, 1);
     const hue = Math.round(220 - t * 220);
     return `hsl(${hue},85%,58%)`;
+  }
+
+  // Returns the hex colour assigned to a group by index in AppState.scenarioGroups
+  #groupColor(group_id) {
+    const GROUP_COLORS = ['#3b82f6', '#f59e0b', '#10b981', '#f43f5e'];
+    const idx = (AppState.scenarioGroups ?? []).findIndex(g => g.id === group_id);
+    return GROUP_COLORS[Math.max(0, idx) % GROUP_COLORS.length];
   }
 
   // ── Hover paint preview ───────────────────────────────────────────────────

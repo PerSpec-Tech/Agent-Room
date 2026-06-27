@@ -8,6 +8,8 @@ const SPEED_PRESETS = [
   { label: '4×', value: 4    },
 ];
 
+export const GROUP_COLORS = ['#3b82f6', '#f59e0b', '#10b981', '#f43f5e'];
+
 export class ControlPanel {
   #container;
   #cb;
@@ -21,6 +23,12 @@ export class ControlPanel {
   #render() {
     this.#container.innerHTML = `
       <p class="sidebar-label">Scenario</p>
+      <textarea id="scenario-desc" class="scenario-textarea"
+        placeholder="Describe the scenario… e.g. hospital, earthquake, 80 staff and patients"
+        rows="3">${this.#esc(AppState.scenarioDescription)}</textarea>
+      <button id="btn-analyse" class="ctrl-btn scenario-analyse-btn">✦ Analyse</button>
+      <div id="scenario-card"></div>
+
       <label class="ctrl-label">
         <span>Agents</span>
         <input id="agent-count" type="number" min="1" max="500" value="${AppState.agentCount}" />
@@ -29,7 +37,7 @@ export class ControlPanel {
 
       <hr class="ctrl-divider" />
       <p class="sidebar-label">Simulation</p>
-      <button id="btn-playpause" class="play-btn" data-state="idle">&#9654;&#160; Play</button>
+      <button id="btn-playpause" class="play-btn">&#9654;&#160; Play</button>
       <div class="btn-row" style="margin-top:6px">
         <button id="btn-reset" class="ctrl-btn" title="Reset (R)">&#8635; Reset</button>
         <button id="btn-clear" class="ctrl-btn" title="Clear canvas">&#10005; Clear</button>
@@ -49,18 +57,40 @@ export class ControlPanel {
       </div>
     `;
 
-    document.getElementById('btn-playpause').addEventListener('click', () => {
-      const s = AppState.simStatus;
-      if (s === 'running')     this.#cb.onPause?.();
-      else if (s === 'done')   this.#cb.onReplay?.();
-      else                     this.#cb.onPlay?.();
+    // ── Scenario description ──────────────────────────────────────────────────
+    this.#container.querySelector('#scenario-desc').addEventListener('input', (e) => {
+      AppState.scenarioDescription = e.target.value;
     });
 
-    document.getElementById('btn-reset').addEventListener('click',  () => this.#cb.onReset?.());
-    document.getElementById('btn-submit').addEventListener('click', () => this.#cb.onSubmit?.());
-    document.getElementById('btn-clear').addEventListener('click',  () => this.#cb.onClear?.());
-    document.getElementById('btn-png').addEventListener('click',    () => this.#cb.onDownloadPNG?.());
-    document.getElementById('btn-svg').addEventListener('click',    () => this.#cb.onDownloadSVG?.());
+    this.#container.querySelector('#btn-analyse').addEventListener('click', async (e) => {
+      const desc = AppState.scenarioDescription.trim();
+      if (!desc) return;
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = 'Analysing…';
+      try {
+        await this.#cb.onAnalyse?.(desc);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✦ Analyse';
+      }
+    });
+
+    this.#renderScenarioCard();
+
+    // ── Simulation controls ───────────────────────────────────────────────────
+    this.#container.querySelector('#btn-playpause').addEventListener('click', () => {
+      const s = AppState.simStatus;
+      if (s === 'running')   this.#cb.onPause?.();
+      else if (s === 'done') this.#cb.onReplay?.();
+      else                   this.#cb.onPlay?.();
+    });
+
+    this.#container.querySelector('#btn-reset').addEventListener('click',  () => this.#cb.onReset?.());
+    this.#container.querySelector('#btn-submit').addEventListener('click', () => this.#cb.onSubmit?.());
+    this.#container.querySelector('#btn-clear').addEventListener('click',  () => this.#cb.onClear?.());
+    this.#container.querySelector('#btn-png').addEventListener('click',    () => this.#cb.onDownloadPNG?.());
+    this.#container.querySelector('#btn-svg').addEventListener('click',    () => this.#cb.onDownloadSVG?.());
 
     this.#container.querySelectorAll('.speed-pill').forEach(pill => {
       pill.addEventListener('click', () => {
@@ -71,13 +101,66 @@ export class ControlPanel {
       });
     });
 
-    document.getElementById('agent-count').addEventListener('change', (e) => {
+    this.#container.querySelector('#agent-count').addEventListener('change', (e) => {
       AppState.agentCount = Math.max(1, parseInt(e.target.value, 10) || 50);
-      this.#cb.onAgentCountChange?.(AppState.agentCount);
     });
   }
 
-  /** Sync Play/Pause/Replay button label and style with current sim state. Call from redraw(). */
+  // ── Scenario interpretation card ──────────────────────────────────────────
+
+  #renderScenarioCard() {
+    const card = this.#container.querySelector('#scenario-card');
+    if (!card) return;
+
+    if (!AppState.scenarioGroups?.length) {
+      card.innerHTML = '';
+      return;
+    }
+
+    const meta    = AppState.scenarioMeta ?? {};
+    const heading = [meta.context, meta.event].filter(Boolean).join(' · ');
+    const panic   = meta.panic_level && meta.panic_level !== 'none'
+      ? `<span class="scenario-panic panic-${meta.panic_level}">${this.#esc(meta.panic_level)}</span>`
+      : '';
+
+    const pills = AppState.scenarioGroups.map((g, i) =>
+      `<span class="group-pill" style="--gc:${GROUP_COLORS[i % GROUP_COLORS.length]}">
+        ${this.#esc(g.label)} ${Math.round((g.fraction ?? 0) * 100)}%
+      </span>`
+    ).join('');
+
+    card.innerHTML = `
+      <div class="scenario-card">
+        <div class="scenario-card-head">
+          <span class="scenario-context">${this.#esc(heading)}</span>
+          ${panic}
+        </div>
+        ${meta.interpretation
+          ? `<p class="scenario-interp">${this.#esc(meta.interpretation)}</p>`
+          : ''}
+        <div class="scenario-groups">${pills}</div>
+        <div class="scenario-card-foot">
+          <span class="scenario-hint">Applies on Submit</span>
+          <button class="scenario-clear-btn" id="btn-clear-scenario">✕ Clear</button>
+        </div>
+      </div>
+    `;
+
+    card.querySelector('#btn-clear-scenario').addEventListener('click', () => {
+      AppState.scenarioGroups = null;
+      AppState.scenarioMeta   = null;
+      this.#renderScenarioCard();
+    });
+  }
+
+  // ── Public API ────────────────────────────────────────────────────────────
+
+  /** Re-render the scenario card after an Analyse call completes. */
+  updateScenario() {
+    this.#renderScenarioCard();
+  }
+
+  /** Sync the Play/Pause/Replay button label and class with current sim state. */
   updateSimState() {
     const btn = this.#container.querySelector('#btn-playpause');
     if (!btn) return;
@@ -94,9 +177,14 @@ export class ControlPanel {
 
   attachSpaceKey(onToggle) {
     document.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT') return;
+      // Don't intercept Space/R while typing in inputs or the scenario textarea
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (e.code === 'Space') { e.preventDefault(); onToggle(); }
       if (e.key === 'r' || e.key === 'R') this.#cb.onReset?.();
     });
+  }
+
+  #esc(str) {
+    return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 }

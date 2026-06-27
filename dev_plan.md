@@ -162,6 +162,58 @@ Positions are integrated with a simple Euler step (`Δt ≈ 0.05s`). When an age
 - [x] Density ruler overlay on canvas edges (metres scale)
 - [x] Bilinear wall-distance sampling for smoother wall physics
 
+### Phase 9 — LLM Scenario Engine
+
+Goal: let the user describe a real-world scenario in plain language; an LLM classifies it into behavioural groups; the SFM runs with per-agent parameters derived from published evacuation research. Same floor plan, different description → different outcome → saved heatmap for comparison.
+
+#### 9A — Per-agent group parameters (backend refactor — do first)
+The SFM currently runs all agents with identical global constants. This must change before the LLM layer can do anything useful.
+
+- [ ] Extend `Agent` dataclass in `social_force.py` with `group_id`, `desired_speed`, `tau`, `radius`, `A_soc`, `B_soc` (per-agent, not global)
+- [ ] SFM force loop reads per-agent values instead of module-level constants; vectorised ops still apply (stack into arrays per tick)
+- [ ] `POST /api/grid` body extended: optional `groups` array `[{ id, fraction, profile }]`; backend distributes agents across groups by fraction
+- [ ] If no `groups` supplied, defaults to current homogeneous behaviour (backwards compatible)
+
+#### 9B — Research parameter database
+- [x] Create `backend/simulation/profiles.json` — a lookup table of named movement profiles derived from published sources:
+  - SFPE Handbook (4th ed.) Table 3-14 — walking speeds by population type
+  - Helbing et al. 2000 panic paper — desired_speed and tau values under panic
+  - Predtechenskii & Milinskii (1978) — elderly and mobility-impaired speeds
+  - Daamen & Hoogendoorn (2003) — children speeds
+  - Purser & Bensilum (2001) — trained staff speeds
+- [x] Profiles: `ambulatory_normal`, `ambulatory_fast`, `ambulatory_slow`, `mobility_impaired`, `child`, `panic_moderate`, `panic_high`, `staff_trained`
+- [x] Each profile entry: `{ label, desired_speed (cells/s), tau, radius, real_world_speed_ms, description, sources[] }`
+- [x] `scenario_presets` section: 7 ready-made group compositions for common contexts (office fire, hospital earthquake, nightclub, school, stadium, etc.) — gives the LLM anchored starting points
+- [x] Backend `GET /api/profiles` — returns full database (profiles + presets)
+- [x] Backend `GET /api/profiles/{profile_id}` — returns a single profile by key
+
+#### 9C — LLM classification layer
+- [x] New package `backend/llm/` with `scenario_parser.py`
+- [x] System prompt embeds profile labels + descriptions only (no numeric values); LLM does semantic reasoning, backend resolves profile keys → SFM params from `profiles.json`
+- [x] 3 scenario presets used as few-shot examples in the prompt (office fire, hospital earthquake, nightclub fire)
+- [x] LLM returns structured JSON: `context`, `event`, `panic_level`, `interpretation`, `groups[]`
+- [x] Post-processing: fraction normalisation (sum → 1.0), unknown profile fallback → `ambulatory_normal`, markdown fence stripping
+- [x] `POST /api/scenario/parse` — accepts `{ description }`, returns resolved groups with `desired_speed`, `tau`, `radius` appended
+- [x] 503 if `LLM_API_KEY` missing or `anthropic` not installed; 422 if LLM returns invalid JSON
+- [x] `LLM_API_KEY` and `LLM_MODEL` read from `.env`; `anthropic>=0.40.0` added to `requirements.txt`
+
+#### 9D — UI: scenario description input
+- [x] Scenario textarea added to top of Scenario section in sidebar (`AppState.scenarioDescription` preserved across redraws)
+- [x] **✦ Analyse** button — calls `POST /api/scenario/parse`, shows "Analysing…" loading state, re-enables on completion or error
+- [x] Space / R keys no longer fire while focus is inside the textarea
+- [x] Interpretation card (`#scenario-card`) updates in-place (no full panel re-render, textarea keeps focus): shows context · event header, panic badge (colour-coded low/moderate/high), one-line interpretation, group pills with group colour, "Applies on Submit" hint, ✕ Clear button
+- [x] Groups stored in `AppState.scenarioGroups` + `AppState.scenarioMeta`; cleared by ✕ Clear; passed to `POST /api/grid` on Submit
+- [x] Group colours: 4-colour palette (blue / amber / emerald / rose) shared between card pills and canvas agent dots
+- [x] Agent rendering: when groups active, dots coloured by group_id; visual radius scales with group's physical radius (mobility_impaired agents appear larger, children smaller); falls back to speed-colour when no groups set
+- [x] `ControlPanel.updateScenario()` public method; `Renderer.#groupColor()` private method
+
+#### 9E — History panel: scenario comparison
+- [ ] Save scenario description and group breakdown alongside existing thumbnail + heatmap
+- [ ] Card footer shows scenario label (truncated) and coloured group fraction bar
+- [ ] Comparing two saved heatmaps side by side (click two cards → diff view) — stretch goal, defer if complex
+
+---
+
 ### Phase 8 — UI Redesign + Analysis Improvements
 - [x] **A** CSS design tokens update + typography scale (monospace stat values, type scale)
 - [x] **B** Workflow step indicator (Draw → Submit → Simulate) centered in header

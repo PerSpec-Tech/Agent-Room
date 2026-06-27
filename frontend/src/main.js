@@ -209,10 +209,26 @@ controls = new ControlPanel(document.getElementById('controls'), {
     redraw();
   },
 
+  async onAnalyse(description) {
+    try {
+      const data = await post('/api/scenario/parse', { description });
+      AppState.scenarioGroups = data.groups;
+      AppState.scenarioMeta   = {
+        context:        data.context,
+        event:          data.event,
+        panic_level:    data.panic_level,
+        interpretation: data.interpretation,
+      };
+      controls.updateScenario();
+    } catch (_) {}
+  },
+
   async onSubmit() {
     try {
       renderer.clearHeatmapData();
-      const data = await post('/api/grid', AppState.toJSON());
+      const payload = AppState.toJSON();
+      if (AppState.scenarioGroups?.length) payload.groups = AppState.scenarioGroups;
+      const data = await post('/api/grid', payload);
       AppState.totalAgents  = data.agents;
       AppState.simStatus    = 'idle';
       AppState.completionTime = null;

@@ -1,10 +1,8 @@
 # Agent-Room
 
-Browser-based pedestrian evacuation simulator. Sketch a grid layout, place exits and obstacles, and watch agents auto-spawned inside the room evacuate in real time using the Social Force Model.
+Browser-based pedestrian evacuation simulator. Sketch a grid layout, place exits and obstacles, and watch agents auto-spawned inside the room evacuate in real time using the Social Force Model. Describe the scenario in plain language and an LLM classifies occupants into behavioural groups with research-backed movement parameters.
 
 ## Status
-
-Phases 1–6 complete + post-MVP additions in progress.
 
 | Phase | Description | Status |
 |-------|-------------|--------|
@@ -15,7 +13,8 @@ Phases 1–6 complete + post-MVP additions in progress.
 | 5 | Visualisation — density heatmap, agent glow, completion banner, stats | ✅ Done |
 | 6 | Polish — auto-spawn, bilinear wall physics, heatmap persistence, responsive grid | ✅ Done |
 | 7 | Post-MVP additions — save/export, history panel, always-on heatmap, stuck fix, colour scheme | ✅ Done |
-| 8 | UI redesign — workflow indicator, icon toolbar, play button, canvas glow, typography | 🔜 Planned (`ui_design.md`) |
+| 8 | UI redesign — workflow indicator, icon toolbar, play button, canvas glow, typography | ✅ Done |
+| 9 | LLM scenario engine — per-agent groups, research profiles, Claude integration | ✅ Done |
 
 ---
 
@@ -27,6 +26,7 @@ Two terminals required.
 # Terminal 1 — backend (FastAPI + simulation engine)
 cd backend
 venv/Scripts/activate          # Windows PowerShell
+pip install -r requirements.txt
 uvicorn main:app --reload      # runs on http://127.0.0.1:8000
 
 # Terminal 2 — frontend (Vite dev server)
@@ -42,13 +42,14 @@ Open **http://localhost:5173** in the browser.
 
 1. Select a tool from the sidebar (or press `1`–`4`)
 2. Click/drag on the canvas to paint cells — draw walls around a room, place obstacles inside, add at least one exit
-3. Set agent count in the sidebar
-4. Click **Submit Scenario** — backend computes flow fields, auto-detects the enclosed room, and places agents inside; they appear immediately
-5. Click **▶ Play** (or press Space) — simulation starts streaming via WebSocket
-6. Press **↺ Reset** (or R) to re-run the same layout; **Clear** wipes the canvas
-7. After completion the heatmap stays visible — yellow→orange→red shows traffic intensity; red-bordered cells are choke points
-8. Click **+ Save** in the right panel to name and save the current layout as a thumbnail card; click any card to restore it
-9. Use **⬇ PNG** or **⬇ SVG** in the Export section to download the current canvas
+3. *(Optional)* Type a scenario description in the **Describe** textarea (e.g. "hospital, earthquake, 60 staff and patients") and click **✦ Analyse** — the LLM classifies occupants into behavioural groups; a card shows the interpretation and group breakdown
+4. Set agent count in the sidebar
+5. Click **Submit Scenario** — backend computes flow fields, spawns agents with per-group SFM parameters; agents appear immediately
+6. Click **▶ Play** (or press Space) — simulation starts streaming via WebSocket
+7. Press **↺ Reset** (or R) to re-run the same layout; **Clear** wipes the canvas
+8. After completion the heatmap stays visible — yellow→orange→red shows traffic intensity; red-bordered cells are choke points
+9. Click **+ Save** in the right panel to name and save the current layout as a thumbnail card; click any card to restore it
+10. Use **⬇ PNG** or **⬇ SVG** in the Export section to download the current canvas
 
 ---
 
@@ -60,10 +61,13 @@ Agent-Room/
 │   ├── simulation/
 │   │   ├── grid.py           # Grid dataclass, cell-type constants, passable mask
 │   │   ├── flow_field.py     # Multi-source BFS → per-cell direction vectors
-│   │   └── social_force.py   # SFM physics loop (NumPy vectorised), Simulation class
+│   │   ├── social_force.py   # SFM physics loop (NumPy vectorised); per-agent params
+│   │   └── profiles.json     # Research-backed movement profiles + scenario presets
 │   ├── api/
-│   │   ├── routes.py         # POST /api/grid  /sim/start  /sim/pause  /sim/reset  /sim/speed
+│   │   ├── routes.py         # REST endpoints including /scenario/parse and /profiles
 │   │   └── websocket.py      # Background asyncio task + /ws/sim broadcast at ~30 fps
+│   ├── llm/
+│   │   └── scenario_parser.py  # LLM classification → profile lookup → resolved groups
 │   ├── state.py              # SimState singleton shared by routes and websocket
 │   ├── main.py               # FastAPI app, CORS, lifespan (starts sim loop task)
 │   └── requirements.txt
@@ -72,27 +76,26 @@ Agent-Room/
 │   ├── src/
 │   │   ├── config.js         # GRID_COLS (dynamic), GRID_ROWS, CELL_SIZE, CELL, CELL_COLOR
 │   │   ├── state/
-│   │   │   └── AppState.js   # Single source of truth: grid, tool, agents, stats
+│   │   │   └── AppState.js   # Single source of truth: grid, tool, agents, scenario groups
 │   │   ├── canvas/
-│   │   │   ├── GridEditor.js # Mousedown/move painting; right-click = erase
-│   │   │   └── Renderer.js   # Cells → heatmap (live+accumulated) → agents → banner
+│   │   │   ├── GridEditor.js # Mousedown/move painting; hover preview; right-click = erase
+│   │   │   └── Renderer.js   # Cells → heatmap → agents (group or speed colour) → banner
 │   │   ├── ui/
 │   │   │   ├── Toolbar.js       # Tool buttons with SVG-icon swatches and keyboard shortcuts
-│   │   │   ├── ControlPanel.js  # Play/Pause/Reset, speed pills, agent count, export buttons
-│   │   │   ├── StatsPanel.js    # Live: time, remaining/total, evacuated, rate
+│   │   │   ├── ControlPanel.js  # Scenario textarea + Analyse; Play/Pause/Reset; speed pills
+│   │   │   ├── StatsPanel.js    # Live: time, remaining/total, evacuated, rate, status dot
 │   │   │   └── HistoryPanel.js  # Session layout history: save, thumbnail, restore, delete
 │   │   ├── network/
 │   │   │   └── SimSocket.js  # WebSocket client; auto-reconnect; sets AppState on each frame
 │   │   └── main.js           # Bootstrap: wires all modules, fetch helpers, keyboard shortcuts
 │   ├── index.html
-│   ├── vite.config.js        # Dev proxy: /api and /ws → http(s)://127.0.0.1:8000
+│   ├── vite.config.js        # Dev proxy: /api and /ws → http://127.0.0.1:8000
 │   └── package.json
 │
 ├── .env                      # Local config (not committed)
 ├── .env.example              # Template
 ├── .gitignore
-├── dev_plan.md               # Original phase breakdown
-└── ui_design.md              # UI redesign proposal (Phase 8)
+└── README.md
 ```
 
 ---
@@ -128,19 +131,57 @@ Key implementation details:
 - **Flow fields** — multi-source BFS from all exit cells; O(1) desired direction per agent per tick
 - **Wall distance** — precomputed via `scipy.ndimage.distance_transform_edt`; gradient cached as unit vectors
 - **Bilinear wall sampling** — wall distance and gradient bilinearly interpolated at each agent's fractional position; 0.5 subtracted to convert cell-centre distance to physical boundary distance; prevents agents overlapping walls at cell edges
-- **Pairwise forces** — NumPy-vectorised over all agents simultaneously
+- **Pairwise forces** — NumPy-vectorised over all agents simultaneously; per-agent radius matrix `r_sum_mat[i,j] = radius_i + radius_j` used for repulsion and hard-body separation
 - **Euler integration** — dt = 0.05 s; velocity capped at 3.0 cells/s
-- **Hard radius constraint** — after integration, agents within `AGENT_RADIUS` of any wall boundary are pushed clear and wall-ward velocity cancelled
+- **Hard radius constraint** — after integration, agents within their individual `radius` of any wall boundary are pushed clear and wall-ward velocity cancelled
 - **Exit detection** — agent removed when within 1.2 cells of any exit cell centre
-- **Auto-spawn** — border flood-fill from all exterior empty cells identifies the enclosed room interior; agents spawn only inside (exits act as flood-fill barriers)
+- **Auto-spawn** — border flood-fill from all exterior empty cells identifies the enclosed room interior; agents spawn only inside (exits act as flood-fill barriers); spawn candidate list filtered per group's physical radius
 - **Stuck detection** — per-agent `stuck_counter`; if speed < 0.08 cells/s for 20 consecutive ticks (~1 s), a flow-field-aligned kick (60% toward exit + 40% sideways) of 1.5 cells/s is applied; resets counter; prevents force-balance deadlocks at corners
 - **Speed scale** — controlled via `/api/sim/speed`; multiplies steps-per-frame in the WS loop
 - **Heatmap normalization** — post-completion density is scaled against `max(actualMax, avgPerCell × 4)` so light-traffic runs don't falsely saturate to red; choke-point detection requires BOTH above-median density (t > 0.35) AND low average speed (< 0.4 cells/s); border intensity scales with how slow agents were; this distinguishes true bottlenecks from fast-moving high-throughput corridors
 
+### Per-agent group parameters (Phase 9)
+
+Each agent carries individual SFM parameters assigned at spawn time from a named profile:
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `desired_speed` | 1.2 cells/s | Preferred walking speed (× 0.5 = real m/s) |
+| `tau` | 0.5 s | Relaxation time — how fast agent reaches desired velocity |
+| `radius` | 0.4 cells | Physical body radius — affects repulsion and visual size |
+| `group_id` | `'default'` | Group membership string — used for canvas colouring |
+
+Available profiles in `profiles.json` (all sourced from published research):
+
+| Profile key | Label | Speed (cells/s) | τ | Sources |
+|-------------|-------|-----------------|---|---------|
+| `ambulatory_normal` | General Adult | 1.2 | 0.50 | Helbing 2000; SFPE Table 3-14 |
+| `ambulatory_fast` | Fit Adult / Staff | 1.6 | 0.45 | SFPE Table 3-14; Purser & Bensilum 2001 |
+| `ambulatory_slow` | Elderly / Cautious | 0.72 | 0.65 | Predtechenskii & Milinskii 1978; SFPE |
+| `mobility_impaired` | Mobility Impaired | 0.36 | 0.90 | P&M 1978; UK Building Regs Part M |
+| `child` | Child (5–12 yr) | 0.88 | 0.50 | SFPE; Daamen & Hoogendoorn 2003 |
+| `panic_moderate` | Moderate Panic | 2.0 | 0.35 | Helbing et al. 2000 |
+| `panic_high` | High Panic / Running | 2.4 | 0.25 | Helbing et al. 2000 |
+| `staff_trained` | Trained Staff | 1.8 | 0.40 | Purser & Bensilum 2001; SFPE |
+
+`profiles.json` also contains 7 `scenario_presets` (office fire, hospital fire, hospital earthquake, school drill, nightclub fire, shopping centre, stadium) used as few-shot examples in the LLM prompt.
+
+### LLM scenario engine
+
+`POST /api/scenario/parse` accepts a plain-text description and returns resolved groups:
+
+1. LLM receives a system prompt embedding profile labels + descriptions (no numeric values) and 3 preset examples
+2. LLM outputs structured JSON: `context`, `event`, `panic_level`, `interpretation`, `groups[]` with profile names
+3. Backend resolves each profile name → `desired_speed`, `tau`, `radius` from `profiles.json`
+4. Fractions normalised to sum to 1.0; unknown profile names fall back to `ambulatory_normal`
+5. Groups stored in `AppState.scenarioGroups`; passed to `POST /api/grid` on Submit
+
+The LLM never generates raw numbers — it classifies only. All numeric SFM parameters come from the research-backed `profiles.json` lookup.
+
 ### WebSocket data frame (JSON)
 ```json
 {
-  "agents":    [{ "id": 0, "x": 5.2, "y": 3.1, "vx": 0.8, "vy": -1.1 }],
+  "agents":    [{ "id": 0, "x": 5.2, "y": 3.1, "vx": 0.8, "vy": -1.1, "group_id": "staff" }],
   "elapsed":   4.5,
   "remaining": 18,
   "evacuated": 2,
@@ -155,9 +196,11 @@ Key implementation details:
 1. **Ruler** — metre-scale ruler strips on top and left edges
 2. **Cell fill** — colour per cell type; exits rendered as opening with dark gradient + threshold lines
 3. **Grid lines** — subtle 0.5 px lines
-4. **Density heatmap** — always on; live (yellow→red, low opacity) during simulation; post-completion switches to high-contrast traffic-light scale (yellow→orange→red, sqrt-scaled, opacity 0.22–0.90); choke-point red borders drawn in a second pass via speed-based detection (see below)
-5. **Agents** — HSL circles (blue=slow → red=fast), glow shadow, white direction arrow
-6. **Completion banner** — compact non-blocking green bar at top of canvas
+4. **Hover preview** — ghost cell under cursor in tool colour while in draw mode
+5. **Density heatmap** — always on; live (yellow→red, low opacity) during simulation; post-completion switches to high-contrast traffic-light scale (yellow→orange→red, sqrt-scaled, opacity 0.22–0.90); choke-point red borders drawn in a second pass via speed-based detection
+6. **Agents** — when groups active: coloured by `group_id` (blue/amber/emerald/rose palette), visual radius scaled by group's physical radius; when no groups: HSL speed colour (blue=slow → red=fast); glow shadow + white direction arrow in both modes
+7. **Empty-state overlay** — guidance text when canvas is blank
+8. **Completion banner** — compact non-blocking green bar at top of canvas
 
 ---
 
@@ -169,8 +212,8 @@ Key implementation details:
 | `2` | Exit tool |
 | `3` | Obstacle tool |
 | `4` | Eraser |
-| `Space` | Play / Pause |
-| `R` | Reset simulation |
+| `Space` | Play / Pause (disabled while typing in textarea) |
+| `R` | Reset simulation (disabled while typing in textarea) |
 | Right-click on canvas | Erase cell |
 
 ---
@@ -179,14 +222,19 @@ Key implementation details:
 
 | Method | Path | Body | Response |
 |--------|------|------|----------|
-| POST | `/api/grid` | `{rows, cols, cells[][], agentCount}` | `{status, agents, snapshot}` |
+| POST | `/api/grid` | `{rows, cols, cells[][], agentCount, groups?[]}` | `{status, agents, snapshot}` |
 | POST | `/api/sim/start` | — | `{status}` |
 | POST | `/api/sim/pause` | — | `{status}` |
 | POST | `/api/sim/reset` | — | `{status}` |
 | POST | `/api/sim/speed` | `{value: 0.25–8}` | `{speed}` |
+| POST | `/api/scenario/parse` | `{description: string}` | `{context, event, panic_level, interpretation, groups[]}` |
+| GET | `/api/profiles` | — | Full profiles database + scenario presets |
+| GET | `/api/profiles/{id}` | — | Single profile by key |
 | WS | `/ws/sim` | — | frame JSON at ~30 fps |
 
 `/api/grid` returns `snapshot` (initial agent positions) so the frontend can render agents immediately before Play is pressed.
+
+`/api/grid groups[]` format: `[{ id, fraction, label, desired_speed, tau, radius }]` — `groups` is optional; omitting it produces homogeneous agents using global defaults.
 
 ---
 
@@ -199,9 +247,14 @@ GRID_COLS=40
 GRID_ROWS=30
 CELL_SIZE=20
 ALLOWED_ORIGIN=http://localhost:5173
+
+# LLM Scenario Engine (Phase 9)
+LLM_API_KEY=          # Anthropic API key
+LLM_MODEL=claude-haiku-4-5-20251001
 ```
 
-> `GRID_COLS` in `.env` is a fallback default. The frontend computes `GRID_COLS` dynamically on first load (height-constrained cell size, then columns filled to canvas width) so the grid always fills the available area.
+> `GRID_COLS` in `.env` is a fallback default. The frontend computes `GRID_COLS` dynamically on first load.
+> `LLM_API_KEY` is read fresh on every `/api/scenario/parse` call — no restart needed after changing it.
 
 ---
 
