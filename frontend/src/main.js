@@ -124,15 +124,21 @@ function buildSVG() {
   if (accumData && accumData.max > 0) {
     for (let r = 0; r < GRID_ROWS; r++) {
       for (let c = 0; c < GRID_COLS; c++) {
-        const d = accumData.buf[r * GRID_COLS + c];
+        const idx = r * GRID_COLS + c;
+        const d   = accumData.buf[idx];
         if (d === 0) continue;
         const t     = Math.sqrt(d / accumData.max);
         const hue   = Math.round(55 * (1 - t));
         const alpha = (0.22 + t * 0.68).toFixed(2);
         parts.push(`<rect x="${c * S}" y="${r * S}" width="${S}" height="${S}" fill="hsl(${hue},100%,48%)" opacity="${alpha}"/>`);
-        if (t > 0.75) {
-          const ba = (0.5 + t * 0.45).toFixed(2);
-          parts.push(`<rect x="${c * S + 0.75}" y="${r * S + 0.75}" width="${S - 1.5}" height="${S - 1.5}" fill="none" stroke="rgba(200,10,10,${ba})" stroke-width="1.5"/>`);
+        // Speed-based choke-point border: high density AND slow average speed
+        if (accumData.speedBuf && t > 0.35) {
+          const avgSpeed = accumData.speedBuf[idx] / d;
+          if (avgSpeed < 0.4) {
+            const intensity = Math.min(1, (0.4 - avgSpeed) / 0.4);
+            const ba = (0.4 + intensity * 0.55).toFixed(2);
+            parts.push(`<rect x="${c * S + 0.75}" y="${r * S + 0.75}" width="${S - 1.5}" height="${S - 1.5}" fill="none" stroke="rgba(200,10,10,${ba})" stroke-width="1.5"/>`);
+          }
         }
       }
     }

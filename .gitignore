@@ -26,3 +26,8 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Internal docs (not for public repo)
+CLAUDE.md
+dev_plan.md
+ui_design.md

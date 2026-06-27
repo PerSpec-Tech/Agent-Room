@@ -135,6 +135,7 @@ Key implementation details:
 - **Auto-spawn** — border flood-fill from all exterior empty cells identifies the enclosed room interior; agents spawn only inside (exits act as flood-fill barriers)
 - **Stuck detection** — per-agent `stuck_counter`; if speed < 0.08 cells/s for 20 consecutive ticks (~1 s), a flow-field-aligned kick (60% toward exit + 40% sideways) of 1.5 cells/s is applied; resets counter; prevents force-balance deadlocks at corners
 - **Speed scale** — controlled via `/api/sim/speed`; multiplies steps-per-frame in the WS loop
+- **Heatmap normalization** — post-completion density is scaled against `max(actualMax, avgPerCell × 4)` so light-traffic runs don't falsely saturate to red; choke-point detection requires BOTH above-median density (t > 0.35) AND low average speed (< 0.4 cells/s); border intensity scales with how slow agents were; this distinguishes true bottlenecks from fast-moving high-throughput corridors
 
 ### WebSocket data frame (JSON)
 ```json
@@ -154,7 +155,7 @@ Key implementation details:
 1. **Ruler** — metre-scale ruler strips on top and left edges
 2. **Cell fill** — colour per cell type; exits rendered as opening with dark gradient + threshold lines
 3. **Grid lines** — subtle 0.5 px lines
-4. **Density heatmap** — always on; live (yellow→red, low opacity) during simulation; post-completion switches to high-contrast traffic-light scale (yellow→orange→red, sqrt-scaled, opacity 0.22–0.90) with red borders on choke-point cells (top 25% traffic)
+4. **Density heatmap** — always on; live (yellow→red, low opacity) during simulation; post-completion switches to high-contrast traffic-light scale (yellow→orange→red, sqrt-scaled, opacity 0.22–0.90); choke-point red borders drawn in a second pass via speed-based detection (see below)
 5. **Agents** — HSL circles (blue=slow → red=fast), glow shadow, white direction arrow
 6. **Completion banner** — compact non-blocking green bar at top of canvas
 

@@ -6,8 +6,10 @@ const O = RULER_SIZE;  // pixel offset — fixed regardless of CELL_SIZE
 export class Renderer {
   #canvas;
   #ctx;
-  #densityBuf    = new Float32Array(GRID_ROWS * GRID_COLS);
-  #accumBuf      = null;   // cumulative agent-presence per cell (persists after completion)
+  #densityBuf       = new Float32Array(GRID_ROWS * GRID_COLS);
+  #accumBuf         = null;   // cumulative agent-presence count per cell
+  #speedSumBuf      = null;   // cumulative sum of agent speeds per cell (for avg speed calc)
+  #totalAgentFrames = 0;      // total agent-frame budget for absolute density normalization
 
   constructor(canvas) {
     this.#canvas = canvas;
@@ -23,7 +25,9 @@ export class Renderer {
 
   /** Call when the user resets or submits a new scenario to clear accumulated data. */
   clearHeatmapData() {
-    this.#accumBuf = null;
+    this.#accumBuf         = null;
+    this.#speedSumBuf      = null;
+    this.#totalAgentFrames = 0;
   }
 
   draw() {
@@ -209,12 +213,18 @@ export class Renderer {
 
   /** Add current agent positions into the cumulative buffer. */
   #updateAccum() {
-    if (!this.#accumBuf) this.#accumBuf = new Float32Array(GRID_ROWS * GRID_COLS);
+    if (!this.#accumBuf) {
+      this.#accumBuf    = new Float32Array(GRID_ROWS * GRID_COLS);
+      this.#speedSumBuf = new Float32Array(GRID_ROWS * GRID_COLS);
+    }
+    this.#totalAgentFrames += AppState.agents.length;
     for (const ag of AppState.agents) {
       const r = Math.floor(ag.y);
       const c = Math.floor(ag.x);
       if (r >= 0 && r < GRID_ROWS && c >= 0 && c < GRID_COLS) {
-        this.#accumBuf[r * GRID_COLS + c]++;
+        const idx = r * GRID_COLS + c;
+        this.#accumBuf[idx]++;
+        this.#speedSumBuf[idx] += Math.hypot(ag.vx, ag.vy);
       }
     }
   }
@@ -242,7 +252,41 @@ export class Renderer {
     let max = 0;
     for (let i = 0; i < this.#accumBuf.length; i++) if (this.#accumBuf[i] > max) max = this.#accumBuf[i];
     if (max === 0) return;
-    this.#renderHeatBuf(this.#accumBuf, max, true);
+    // Absolute reference: red = 4× average traffic per cell.
+    // Prevents low-agent / no-congestion runs from falsely showing red.
+    const avgPerCell = this.#totalAgentFrames / (GRID_ROWS * GRID_COLS);
+    const ref = Math.max(max, avgPerCell * 4);
+    this.#renderHeatBuf(this.#accumBuf, ref, true);
+    this.#drawChokePoints(ref);
+  }
+
+  /**
+   * Speed-based choke-point detector — second render pass over the accum buffer.
+   * A cell gets a red border only when BOTH conditions hold:
+   *   1. Above-median density (t > 0.35 of absolute ref)
+   *   2. Average agent speed < 0.4 cells/s (40 % of preferred speed 1.0)
+   * This avoids flagging fast-moving corridors that merely have high throughput.
+   */
+  #drawChokePoints(ref) {
+    if (!this.#accumBuf || !this.#speedSumBuf) return;
+    const ctx = this.#ctx;
+    const S   = CELL_SIZE;
+    for (let r = 0; r < GRID_ROWS; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        const idx = r * GRID_COLS + c;
+        const d   = this.#accumBuf[idx];
+        if (d === 0) continue;
+        const t        = Math.sqrt(d / ref);
+        const avgSpeed = this.#speedSumBuf[idx] / d;
+        if (t > 0.35 && avgSpeed < 0.4) {
+          // Border brightness scales with how slow agents were (slower = brighter red)
+          const intensity = Math.min(1, (0.4 - avgSpeed) / 0.4);
+          ctx.strokeStyle = `rgba(200,10,10,${(0.4 + intensity * 0.55).toFixed(2)})`;
+          ctx.lineWidth   = 1.5;
+          ctx.strokeRect(c * S + O + 0.75, r * S + O + 0.75, S - 1.5, S - 1.5);
+        }
+      }
+    }
   }
 
   /**
@@ -263,12 +307,7 @@ export class Renderer {
           const alpha = (0.22 + t * 0.68).toFixed(2);
           ctx.fillStyle = `hsla(${hue},100%,48%,${alpha})`;
           ctx.fillRect(c * S + O, r * S + O, S, S);
-          // Choke-point indicator: bright border on top-25% cells
-          if (t > 0.75) {
-            ctx.strokeStyle = `rgba(200,10,10,${(0.5 + t * 0.45).toFixed(2)})`;
-            ctx.lineWidth   = 1.5;
-            ctx.strokeRect(c * S + O + 0.75, r * S + O + 0.75, S - 1.5, S - 1.5);
-          }
+          // Choke-point borders drawn separately in #drawChokePoints (speed-based, not density-based)
         } else {
           const t = d / max;
           const g = Math.round(180 - t * 160);
@@ -284,7 +323,9 @@ export class Renderer {
     if (!this.#accumBuf) return null;
     let max = 0;
     for (let i = 0; i < this.#accumBuf.length; i++) if (this.#accumBuf[i] > max) max = this.#accumBuf[i];
-    return { buf: this.#accumBuf, max };
+    const avgPerCell = this.#totalAgentFrames / (GRID_ROWS * GRID_COLS);
+    const ref = Math.max(max, avgPerCell * 4);
+    return { buf: this.#accumBuf, speedBuf: this.#speedSumBuf, max: ref };
   }
 
   /** Download the current canvas frame as a PNG. */

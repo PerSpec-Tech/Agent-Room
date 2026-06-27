@@ -162,15 +162,17 @@ Positions are integrated with a simple Euler step (`Δt ≈ 0.05s`). When an age
 - [x] Density ruler overlay on canvas edges (metres scale)
 - [x] Bilinear wall-distance sampling for smoother wall physics
 
-### Phase 8 — UI Redesign
-- [ ] **A** CSS design tokens update + typography scale (monospace stat values, type scale)
-- [ ] **B** Workflow step indicator (Draw → Submit → Simulate) centered in header
-- [ ] **C** Dominant Play/Pause toggle button; speed control as 5 discrete pills (¼× ½× 1× 2× 4×); canvas border glow by sim state
-- [ ] **D** SVG icons for tool buttons; left accent bar for active tool
-- [ ] **E** Empty-state guidance overlay on blank canvas
-- [ ] **F** Pulsing status dot in header (blue running, amber paused, gold done)
-- [ ] **G** History card improvements (timestamp, slide-in animation, hover lift)
-- [ ] **H** Cursor paint preview — ghost cell under cursor while in draw mode
+### Phase 8 — UI Redesign + Analysis Improvements
+- [x] **A** CSS design tokens update + typography scale (monospace stat values, type scale)
+- [x] **B** Workflow step indicator (Draw → Submit → Simulate) centered in header
+- [x] **C** Dominant Play/Pause toggle button; speed control as 5 discrete pills (¼× ½× 1× 2× 4×); canvas border glow by sim state
+- [x] **D** SVG icons for tool buttons; left accent bar for active tool
+- [x] **E** Empty-state guidance overlay on blank canvas
+- [x] **F** Pulsing status dot in header (blue running, amber paused, gold done)
+- [x] **G** History card improvements (timestamp, slide-in animation, hover lift)
+- [x] **H** Cursor paint preview — ghost cell under cursor while in draw mode
+- [x] **Heatmap absolute normalization** — `ref = max(actualMax, avgPerCell × 4)`; prevents light-traffic runs falsely saturating to red
+- [x] **Speed-based choke-point detection** — red border only when density t > 0.35 AND average agent speed < 0.4 cells/s; distinguishes fast corridors from true bottlenecks; border brightness scales with slowness; SVG export matches
 
 ---
 
