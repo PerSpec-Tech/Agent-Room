@@ -15,6 +15,7 @@ Browser-based pedestrian evacuation simulator. Sketch a grid layout, place exits
 | 7 | Post-MVP additions — save/export, history panel, always-on heatmap, stuck fix, colour scheme | ✅ Done |
 | 8 | UI redesign — workflow indicator, icon toolbar, play button, canvas glow, typography | ✅ Done |
 | 9 | LLM scenario engine — per-agent groups, research profiles, Claude integration | ✅ Done |
+| 10 | UI redesign — Scenario AI panel, preset chips, agent stepper, split history panels, no legend | ✅ Done |
 
 ---
 
@@ -42,13 +43,13 @@ Open **http://localhost:5173** in the browser.
 
 1. Select a tool from the sidebar (or press `1`–`4`)
 2. Click/drag on the canvas to paint cells — draw walls around a room, place obstacles inside, add at least one exit
-3. *(Optional)* Type a scenario description in the **Describe** textarea (e.g. "hospital, earthquake, 60 staff and patients") and click **✦ Analyse** — the LLM classifies occupants into behavioural groups, auto-fills the agent count, and sets the simulation speed; a card shows the interpretation and group breakdown
-4. Confirm or adjust the agent count in the sidebar
-5. Click **Submit Scenario** — backend computes flow fields, spawns agents with per-group SFM parameters; agents appear immediately
-6. Click **▶ Play** (or press Space) — simulation starts streaming via WebSocket; agents show speed via fill colour (blue→red) and group identity via a coloured ring border
+3. *(Optional)* In the **✦ Scenario AI** panel: click a preset chip (🔥 Office / 🏥 Hospital / 🎉 Nightclub) or type a custom description and click **✦ Analyse** — the LLM classifies occupants into behavioural groups, auto-fills agent count and sim speed; a card shows the group table (type / % / m/s) with an accent blue left border
+4. Review and adjust the agent count using the `[−] [count] [+]` stepper inside the scenario card (or the plain number input if no scenario is active)
+5. Click **Submit** (inside the scenario card) or **Submit Scenario** (manual path) — backend computes flow fields and spawns agents; agents appear immediately
+6. Click **▶ Play** (or press Space) — simulation streams via WebSocket; agents show speed via fill colour (blue→red) and group identity via a coloured ring border
 7. Press **↺ Reset** (or R) to re-run the same layout; **Clear** wipes the canvas
-8. After completion the heatmap stays visible — yellow→orange→red shows traffic intensity; red-bordered cells are choke points; the completed run is **auto-saved** as a SIM card in the right panel (heatmap as thumbnail, auto-named from scenario)
-9. Click **+ Save** in the right panel to manually name and save the current grid layout as a thumbnail card; click any card (SIM or layout) to restore the grid
+8. After completion the heatmap stays visible — yellow→orange→red shows traffic intensity; red-bordered cells are choke points; the run is **auto-saved** as a SIM card in the **Sim History** column (right panel, lower half)
+9. Click **+ Save** in the **Saved Layouts** column (right panel, upper half) to manually name and save the current grid; click any card to restore the grid (SIM cards restore the full heatmap)
 10. Use **⬇ PNG** or **⬇ SVG** in the Export section to download the current canvas
 
 ---
@@ -81,10 +82,11 @@ Agent-Room/
 │   │   │   ├── GridEditor.js # Mousedown/move painting; hover preview; right-click = erase
 │   │   │   └── Renderer.js   # Cells → heatmap → agents (speed fill + group ring) → banner; getHeatmapThumbnail()
 │   │   ├── ui/
-│   │   │   ├── Toolbar.js       # Tool buttons with SVG-icon swatches and keyboard shortcuts
-│   │   │   ├── ControlPanel.js  # Scenario textarea + Analyse; Play/Pause/Reset; speed pills
-│   │   │   ├── StatsPanel.js    # Live: time, remaining/total, evacuated, rate, status dot
-│   │   │   └── HistoryPanel.js  # Session history: manual layout saves + auto SIM run cards (heatmap thumbnails)
+│   │   │   ├── Toolbar.js          # Tool buttons with SVG-icon swatches and keyboard shortcuts
+│   │   │   ├── ControlPanel.js     # Scenario AI panel (presets, textarea, Analyse, card with stepper+submit); Simulation section; Export
+│   │   │   ├── StatsPanel.js       # Live: time, remaining/total, evacuated, rate, status dot
+│   │   │   ├── HistoryPanel.js     # Saved Layouts panel (upper right): manual grid saves with minimap thumbnails
+│   │   │   └── SimHistoryPanel.js  # Sim History panel (lower right): auto-saved run cards with heatmap thumbnails
 │   │   ├── network/
 │   │   │   └── SimSocket.js  # WebSocket client; auto-reconnect; sets AppState on each frame
 │   │   └── main.js           # Bootstrap: wires all modules, fetch helpers, keyboard shortcuts

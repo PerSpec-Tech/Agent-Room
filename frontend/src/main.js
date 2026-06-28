@@ -268,10 +268,9 @@ controls = new ControlPanel(document.getElementById('controls'), {
       const data = await post('/api/scenario/parse', { description });
       AppState.scenarioGroups = data.groups;
       AppState.scenarioMeta   = {
-        context:        data.context,
-        event:          data.event,
-        panic_level:    data.panic_level,
-        interpretation: data.interpretation,
+        context:     data.context,
+        event:       data.event,
+        panic_level: data.panic_level,
       };
       if (typeof data.suggested_agents === 'number') {
         AppState.agentCount = data.suggested_agents;

@@ -8,6 +8,12 @@ const SPEED_PRESETS = [
   { label: '4×', value: 4    },
 ];
 
+const SCENARIO_PRESETS = [
+  { label: '🔥 Office',    desc: 'Office building, fire alarm, 50 employees' },
+  { label: '🏥 Hospital',  desc: 'Hospital, earthquake, 120 staff and patients' },
+  { label: '🎉 Nightclub', desc: 'Nightclub fire, 200 patrons, high panic' },
+];
+
 export const GROUP_COLORS = ['#3b82f6', '#f59e0b', '#10b981', '#f43f5e'];
 
 export class ControlPanel {
@@ -21,19 +27,32 @@ export class ControlPanel {
   }
 
   #render() {
+    const hasScenario = AppState.scenarioGroups?.length > 0;
+
     this.#container.innerHTML = `
-      <p class="sidebar-label">Scenario</p>
+      <p class="sidebar-label scenario-ai-label"><span class="ai-spark">✦</span> Scenario AI</p>
+
+      <div class="preset-chips">
+        ${SCENARIO_PRESETS.map(p =>
+          `<button class="preset-chip" data-desc="${this.#esc(p.desc)}">${p.label}</button>`
+        ).join('')}
+      </div>
+
       <textarea id="scenario-desc" class="scenario-textarea"
-        placeholder="Describe the scenario… e.g. hospital, earthquake, 80 staff and patients"
-        rows="3">${this.#esc(AppState.scenarioDescription)}</textarea>
-      <button id="btn-analyse" class="ctrl-btn scenario-analyse-btn">✦ Analyse</button>
+        placeholder="Describe the emergency… e.g. hospital earthquake, 80 staff and patients"
+        rows="5">${this.#esc(AppState.scenarioDescription)}</textarea>
+
+      <button id="btn-analyse" class="scenario-analyse-btn">✦ Analyse</button>
+
       <div id="scenario-card"></div>
 
-      <label class="ctrl-label">
-        <span>Agents</span>
-        <input id="agent-count" type="number" min="1" max="500" value="${AppState.agentCount}" />
-      </label>
-      <button id="btn-submit" class="ctrl-btn submit-btn">Submit Scenario</button>
+      ${!hasScenario ? `
+        <label class="agent-count-manual">
+          <span>Agents</span>
+          <input id="agent-count" type="number" min="1" max="500" value="${AppState.agentCount}" />
+        </label>
+        <button id="btn-submit" class="submit-btn">Submit Scenario</button>
+      ` : ''}
 
       <hr class="ctrl-divider" />
       <p class="sidebar-label">Simulation</p>
@@ -57,23 +76,27 @@ export class ControlPanel {
       </div>
     `;
 
-    // ── Scenario description ──────────────────────────────────────────────────
+    // ── Scenario description input ────────────────────────────────────────────
     this.#container.querySelector('#scenario-desc').addEventListener('input', (e) => {
       AppState.scenarioDescription = e.target.value;
     });
 
-    this.#container.querySelector('#btn-analyse').addEventListener('click', async (e) => {
+    // ── Preset chips ──────────────────────────────────────────────────────────
+    this.#container.querySelectorAll('.preset-chip').forEach(chip => {
+      chip.addEventListener('click', async () => {
+        const desc = chip.dataset.desc;
+        AppState.scenarioDescription = desc;
+        const ta = this.#container.querySelector('#scenario-desc');
+        if (ta) ta.value = desc;
+        await this.#runAnalyse(desc);
+      });
+    });
+
+    // ── Analyse button ────────────────────────────────────────────────────────
+    this.#container.querySelector('#btn-analyse').addEventListener('click', async () => {
       const desc = AppState.scenarioDescription.trim();
       if (!desc) return;
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = 'Analysing…';
-      try {
-        await this.#cb.onAnalyse?.(desc);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = '✦ Analyse';
-      }
+      await this.#runAnalyse(desc);
     });
 
     this.#renderScenarioCard();
@@ -86,11 +109,10 @@ export class ControlPanel {
       else                   this.#cb.onPlay?.();
     });
 
-    this.#container.querySelector('#btn-reset').addEventListener('click',  () => this.#cb.onReset?.());
-    this.#container.querySelector('#btn-submit').addEventListener('click', () => this.#cb.onSubmit?.());
-    this.#container.querySelector('#btn-clear').addEventListener('click',  () => this.#cb.onClear?.());
-    this.#container.querySelector('#btn-png').addEventListener('click',    () => this.#cb.onDownloadPNG?.());
-    this.#container.querySelector('#btn-svg').addEventListener('click',    () => this.#cb.onDownloadSVG?.());
+    this.#container.querySelector('#btn-reset').addEventListener('click', () => this.#cb.onReset?.());
+    this.#container.querySelector('#btn-clear').addEventListener('click', () => this.#cb.onClear?.());
+    this.#container.querySelector('#btn-png').addEventListener('click',   () => this.#cb.onDownloadPNG?.());
+    this.#container.querySelector('#btn-svg').addEventListener('click',   () => this.#cb.onDownloadSVG?.());
 
     this.#container.querySelectorAll('.speed-pill').forEach(pill => {
       pill.addEventListener('click', () => {
@@ -101,12 +123,26 @@ export class ControlPanel {
       });
     });
 
-    this.#container.querySelector('#agent-count').addEventListener('change', (e) => {
-      AppState.agentCount = Math.max(1, parseInt(e.target.value, 10) || 50);
+    // ── Manual path (no scenario) ─────────────────────────────────────────────
+    this.#container.querySelector('#agent-count')?.addEventListener('change', (e) => {
+      AppState.agentCount = Math.max(1, Math.min(500, parseInt(e.target.value, 10) || 50));
     });
+    this.#container.querySelector('#btn-submit')?.addEventListener('click', () => this.#cb.onSubmit?.());
   }
 
-  // ── Scenario interpretation card ──────────────────────────────────────────
+  // ── Analyse helper ────────────────────────────────────────────────────────────
+
+  async #runAnalyse(desc) {
+    const btn = this.#container.querySelector('#btn-analyse');
+    if (btn) { btn.disabled = true; btn.textContent = 'Analysing…'; }
+    try {
+      await this.#cb.onAnalyse?.(desc);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '✦ Analyse'; }
+    }
+  }
+
+  // ── Scenario result card ──────────────────────────────────────────────────────
 
   #renderScenarioCard() {
     const card = this.#container.querySelector('#scenario-card');
@@ -131,7 +167,7 @@ export class ControlPanel {
         <td><span class="group-dot" style="background:${color}"></span></td>
         <td class="group-table-label">${this.#esc(g.label)}</td>
         <td class="group-table-num">${pct}%</td>
-        <td class="group-table-num">${mps} m/s</td>
+        <td class="group-table-num">${mps}m/s</td>
       </tr>`;
     }).join('');
 
@@ -141,59 +177,80 @@ export class ControlPanel {
           <span class="scenario-context">${this.#esc(heading)}</span>
           ${panic}
         </div>
-        ${meta.interpretation
-          ? `<p class="scenario-interp">${this.#esc(meta.interpretation)}</p>`
-          : ''}
         <table class="group-table">
           <thead><tr>
             <th></th><th>Type</th><th>%</th><th>Speed</th>
           </tr></thead>
           <tbody>${tableRows}</tbody>
         </table>
-        <div class="scenario-card-foot">
-          <span class="scenario-hint">Applies on Submit</span>
-          <button class="scenario-clear-btn" id="btn-clear-scenario">✕ Clear</button>
+        <div class="scenario-actions">
+          <div class="agent-stepper">
+            <button class="stepper-btn" id="btn-agent-dec">−</button>
+            <input id="agent-count" class="stepper-input" type="number"
+                   min="1" max="500" value="${AppState.agentCount}" />
+            <button class="stepper-btn" id="btn-agent-inc">+</button>
+            <span class="stepper-unit">agents</span>
+          </div>
+          <div class="scenario-card-actions-row">
+            <button class="scenario-clear-btn" id="btn-clear-scenario">✕ Clear</button>
+            <button class="scenario-submit-btn" id="btn-submit">Submit →</button>
+          </div>
         </div>
       </div>
     `;
 
+    // Stepper
+    const agentInput = card.querySelector('#agent-count');
+    card.querySelector('#btn-agent-dec').addEventListener('click', () => {
+      AppState.agentCount = Math.max(1, AppState.agentCount - 5);
+      agentInput.value = AppState.agentCount;
+    });
+    card.querySelector('#btn-agent-inc').addEventListener('click', () => {
+      AppState.agentCount = Math.min(500, AppState.agentCount + 5);
+      agentInput.value = AppState.agentCount;
+    });
+    agentInput.addEventListener('change', (e) => {
+      AppState.agentCount = Math.max(1, Math.min(500, parseInt(e.target.value, 10) || 50));
+      agentInput.value = AppState.agentCount;
+    });
+
+    // Clear scenario → full re-render to show manual path
     card.querySelector('#btn-clear-scenario').addEventListener('click', () => {
       AppState.scenarioGroups = null;
       AppState.scenarioMeta   = null;
-      this.#renderScenarioCard();
+      this.#render();
     });
+
+    // Submit inside card
+    card.querySelector('#btn-submit').addEventListener('click', () => this.#cb.onSubmit?.());
   }
 
-  // ── Public API ────────────────────────────────────────────────────────────
+  // ── Public API ────────────────────────────────────────────────────────────────
 
-  /** Re-render the scenario card and sync agent count + speed pills from AppState. */
+  /** Called after Analyse succeeds — full re-render so card appears and manual section hides. */
   updateScenario() {
-    this.#renderScenarioCard();
-    const agentInput = this.#container.querySelector('#agent-count');
-    if (agentInput) agentInput.value = AppState.agentCount;
+    this.#render();
+    // Sync speed pills (re-render rebuilds them, but active state needs syncing)
     this.#container.querySelectorAll('.speed-pill').forEach(p => {
       p.classList.toggle('active', parseFloat(p.dataset.speed) === AppState.speed);
     });
   }
 
-  /** Sync the Play/Pause/Replay button label and class with current sim state. */
   updateSimState() {
     const btn = this.#container.querySelector('#btn-playpause');
     if (!btn) return;
-    const status = AppState.simStatus;
     const LABELS = {
       idle:    '&#9654;&#160; Play',
       paused:  '&#9654;&#160; Resume',
       running: '&#9646;&#9646;&#160; Pause',
       done:    '&#8635;&#160; Replay',
     };
-    btn.innerHTML = LABELS[status] ?? LABELS.idle;
-    btn.className = `play-btn${status !== 'idle' ? ' ' + status : ''}`;
+    btn.innerHTML = LABELS[AppState.simStatus] ?? LABELS.idle;
+    btn.className = `play-btn${AppState.simStatus !== 'idle' ? ' ' + AppState.simStatus : ''}`;
   }
 
   attachSpaceKey(onToggle) {
     document.addEventListener('keydown', (e) => {
-      // Don't intercept Space/R while typing in inputs or the scenario textarea
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (e.code === 'Space') { e.preventDefault(); onToggle(); }
       if (e.key === 'r' || e.key === 'R') this.#cb.onReset?.();

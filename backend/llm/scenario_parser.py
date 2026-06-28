@@ -59,14 +59,13 @@ EXAMPLES:
 
 OUTPUT FORMAT — respond with ONLY valid JSON, no markdown, no commentary:
 {{
-  "context": "<building type>",
-  "event": "<triggering event>",
+  "context": "<building type, 1-3 words>",
+  "event": "<triggering event, 1-3 words>",
   "panic_level": "<none | low | moderate | high>",
-  "interpretation": "<one sentence explaining your group choices>",
   "suggested_agents": <integer 5–500>,
   "suggested_speed": <0.5 | 1 | 2 | 4>,
   "groups": [
-    {{ "id": "<snake_case_id>", "label": "<Human Label>", "fraction": <0.0–1.0>, "profile": "<profile_key>" }}
+    {{ "id": "<snake_case_id>", "label": "<Human Label, max 4 words>", "fraction": <0.0–1.0>, "profile": "<profile_key>" }}
   ]
 }}
 
@@ -90,7 +89,7 @@ def parse_scenario(description: str) -> dict:
       3. Normalise fractions to sum to 1.0.
       4. Resolve each group's profile name → SFM parameters from profiles.json.
 
-    Returns a dict with keys: context, event, panic_level, interpretation, groups.
+    Returns a dict with keys: context, event, panic_level, groups.
     Each group dict includes the resolved fields: desired_speed, tau, radius.
 
     Raises:
@@ -124,7 +123,7 @@ def parse_scenario(description: str) -> dict:
     client  = _anthropic.Anthropic(api_key=api_key)
     message = client.messages.create(
         model=model,
-        max_tokens=512,
+        max_tokens=300,
         system=_build_system_prompt(data),
         messages=[{'role': 'user', 'content': description.strip()}],
     )
