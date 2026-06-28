@@ -42,13 +42,13 @@ Open **http://localhost:5173** in the browser.
 
 1. Select a tool from the sidebar (or press `1`–`4`)
 2. Click/drag on the canvas to paint cells — draw walls around a room, place obstacles inside, add at least one exit
-3. *(Optional)* Type a scenario description in the **Describe** textarea (e.g. "hospital, earthquake, 60 staff and patients") and click **✦ Analyse** — the LLM classifies occupants into behavioural groups; a card shows the interpretation and group breakdown
-4. Set agent count in the sidebar
+3. *(Optional)* Type a scenario description in the **Describe** textarea (e.g. "hospital, earthquake, 60 staff and patients") and click **✦ Analyse** — the LLM classifies occupants into behavioural groups, auto-fills the agent count, and sets the simulation speed; a card shows the interpretation and group breakdown
+4. Confirm or adjust the agent count in the sidebar
 5. Click **Submit Scenario** — backend computes flow fields, spawns agents with per-group SFM parameters; agents appear immediately
-6. Click **▶ Play** (or press Space) — simulation starts streaming via WebSocket
+6. Click **▶ Play** (or press Space) — simulation starts streaming via WebSocket; agents show speed via fill colour (blue→red) and group identity via a coloured ring border
 7. Press **↺ Reset** (or R) to re-run the same layout; **Clear** wipes the canvas
-8. After completion the heatmap stays visible — yellow→orange→red shows traffic intensity; red-bordered cells are choke points
-9. Click **+ Save** in the right panel to name and save the current layout as a thumbnail card; click any card to restore it
+8. After completion the heatmap stays visible — yellow→orange→red shows traffic intensity; red-bordered cells are choke points; the completed run is **auto-saved** as a SIM card in the right panel (heatmap as thumbnail, auto-named from scenario)
+9. Click **+ Save** in the right panel to manually name and save the current grid layout as a thumbnail card; click any card (SIM or layout) to restore the grid
 10. Use **⬇ PNG** or **⬇ SVG** in the Export section to download the current canvas
 
 ---
@@ -79,12 +79,12 @@ Agent-Room/
 │   │   │   └── AppState.js   # Single source of truth: grid, tool, agents, scenario groups
 │   │   ├── canvas/
 │   │   │   ├── GridEditor.js # Mousedown/move painting; hover preview; right-click = erase
-│   │   │   └── Renderer.js   # Cells → heatmap → agents (group or speed colour) → banner
+│   │   │   └── Renderer.js   # Cells → heatmap → agents (speed fill + group ring) → banner; getHeatmapThumbnail()
 │   │   ├── ui/
 │   │   │   ├── Toolbar.js       # Tool buttons with SVG-icon swatches and keyboard shortcuts
 │   │   │   ├── ControlPanel.js  # Scenario textarea + Analyse; Play/Pause/Reset; speed pills
 │   │   │   ├── StatsPanel.js    # Live: time, remaining/total, evacuated, rate, status dot
-│   │   │   └── HistoryPanel.js  # Session layout history: save, thumbnail, restore, delete
+│   │   │   └── HistoryPanel.js  # Session history: manual layout saves + auto SIM run cards (heatmap thumbnails)
 │   │   ├── network/
 │   │   │   └── SimSocket.js  # WebSocket client; auto-reconnect; sets AppState on each frame
 │   │   └── main.js           # Bootstrap: wires all modules, fetch helpers, keyboard shortcuts
@@ -171,12 +171,14 @@ Available profiles in `profiles.json` (all sourced from published research):
 `POST /api/scenario/parse` accepts a plain-text description and returns resolved groups:
 
 1. LLM receives a system prompt embedding profile labels + descriptions (no numeric values) and 3 preset examples
-2. LLM outputs structured JSON: `context`, `event`, `panic_level`, `interpretation`, `groups[]` with profile names
+2. LLM outputs structured JSON: `context`, `event`, `panic_level`, `interpretation`, `suggested_agents`, `suggested_speed`, `groups[]` with profile names
 3. Backend resolves each profile name → `desired_speed`, `tau`, `radius` from `profiles.json`
 4. Fractions normalised to sum to 1.0; unknown profile names fall back to `ambulatory_normal`
-5. Groups stored in `AppState.scenarioGroups`; passed to `POST /api/grid` on Submit
+5. `suggested_agents` (5–500) and `suggested_speed` (0.5/1/2/4) are validated and snapped server-side
+6. Frontend auto-fills the agent count input and activates the matching speed pill; `/api/sim/speed` called immediately
+7. Groups stored in `AppState.scenarioGroups`; passed to `POST /api/grid` on Submit
 
-The LLM never generates raw numbers — it classifies only. All numeric SFM parameters come from the research-backed `profiles.json` lookup.
+The LLM never generates raw SFM numbers — it classifies only. All numeric SFM parameters come from the research-backed `profiles.json` lookup. Agent count and playback speed are the only values the LLM produces directly (both clamped/snapped server-side).
 
 ### WebSocket data frame (JSON)
 ```json
@@ -198,9 +200,22 @@ The LLM never generates raw numbers — it classifies only. All numeric SFM para
 3. **Grid lines** — subtle 0.5 px lines
 4. **Hover preview** — ghost cell under cursor in tool colour while in draw mode
 5. **Density heatmap** — always on; live (yellow→red, low opacity) during simulation; post-completion switches to high-contrast traffic-light scale (yellow→orange→red, sqrt-scaled, opacity 0.22–0.90); choke-point red borders drawn in a second pass via speed-based detection
-6. **Agents** — when groups active: coloured by `group_id` (blue/amber/emerald/rose palette), visual radius scaled by group's physical radius; when no groups: HSL speed colour (blue=slow → red=fast); glow shadow + white direction arrow in both modes
+6. **Agents** — dual encoding: **fill colour always shows speed** (HSL blue=slow → red=fast); **ring stroke shows group** (blue/amber/emerald/rose, 2 px) when a scenario is active, thin white ring otherwise; visual radius scaled by group's physical radius; glow colour follows group (or speed when no groups); white direction arrow in all modes
 7. **Empty-state overlay** — guidance text when canvas is blank
 8. **Completion banner** — compact non-blocking green bar at top of canvas
+
+---
+
+## History panel (right column)
+
+Two card types coexist in the same 170 px right panel, newest first:
+
+| Type | How created | Thumbnail | Name |
+|------|-------------|-----------|------|
+| **Layout** | User clicks **+ Save**, types a name | 2 px/cell grid minimap (cell colours only) | User-defined |
+| **SIM** | Auto-saved when all agents evacuate | Scaled screenshot of canvas at completion (grid + heatmap + choke-point borders) | Auto-generated from scenario (`"Hospital Earthquake · 150 agents"` or `"Run · 50 agents"`) |
+
+Both card types show the group fraction bar and scenario context line when a scenario was active. Clicking either card restores the grid layout. SIM cards have a blue-tinted border and a `SIM` badge. History is session-only — cards are lost on page refresh.
 
 ---
 
@@ -227,7 +242,7 @@ The LLM never generates raw numbers — it classifies only. All numeric SFM para
 | POST | `/api/sim/pause` | — | `{status}` |
 | POST | `/api/sim/reset` | — | `{status}` |
 | POST | `/api/sim/speed` | `{value: 0.25–8}` | `{speed}` |
-| POST | `/api/scenario/parse` | `{description: string}` | `{context, event, panic_level, interpretation, groups[]}` |
+| POST | `/api/scenario/parse` | `{description: string}` | `{context, event, panic_level, interpretation, suggested_agents, suggested_speed, groups[]}` |
 | GET | `/api/profiles` | — | Full profiles database + scenario presets |
 | GET | `/api/profiles/{id}` | — | Single profile by key |
 | WS | `/ws/sim` | — | frame JSON at ~30 fps |

@@ -206,11 +206,15 @@ The SFM currently runs all agents with identical global constants. This must cha
 - [x] Group colours: 4-colour palette (blue / amber / emerald / rose) shared between card pills and canvas agent dots
 - [x] Agent rendering: when groups active, dots coloured by group_id; visual radius scales with group's physical radius (mobility_impaired agents appear larger, children smaller); falls back to speed-colour when no groups set
 - [x] `ControlPanel.updateScenario()` public method; `Renderer.#groupColor()` private method
+- [x] LLM outputs `suggested_agents` (integer) and `suggested_speed` (0.5/1/2/4) — on Analyse, agent count input and speed pills update automatically; `/api/sim/speed` called with the suggested speed
 
 #### 9E — History panel: scenario comparison
-- [ ] Save scenario description and group breakdown alongside existing thumbnail + heatmap
-- [ ] Card footer shows scenario label (truncated) and coloured group fraction bar
-- [ ] Comparing two saved heatmaps side by side (click two cards → diff view) — stretch goal, defer if complex
+- [x] `beginSave(cells, scenarioMeta, scenarioGroups)` — accepts optional scenario data alongside grid cells
+- [x] Saved entries store `scenarioMeta` (context, event, panic_level) and `scenarioGroups` (group fraction + label)
+- [x] History cards show a 4 px coloured fraction bar below the thumbnail (one segment per group, widths proportional to fraction, using the GROUP_COLORS palette)
+- [x] Scenario context label (e.g. "Hospital · Earthquake") appears below the bar on cards where a scenario was active
+- [x] `GROUP_COLORS` imported from `ControlPanel.js` so colours match canvas agent dots exactly
+- [ ] Comparing two saved heatmaps side by side (click two cards → diff view) — stretch goal, deferred
 
 ---
 

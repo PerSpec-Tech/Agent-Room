@@ -299,16 +299,35 @@ body {
 
 #grid-tooltip[hidden] { display: none; }
 
-/* ── History panel ── */
+/* ── History panel (right column wrapper) ── */
 #history-panel {
   grid-area: history;
   background: var(--sidebar-bg);
   border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#layout-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   padding: 12px 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  border-bottom: 1px solid var(--border-hi);
+}
+
+#sim-panel {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .history-header {
@@ -703,20 +722,39 @@ body {
   line-height: 1.45;
   margin-bottom: 6px;
 }
-.scenario-groups {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
+.group-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10px;
   margin-bottom: 6px;
 }
-.group-pill {
-  font-size: 10px;
-  color: var(--gc, var(--accent));
-  border: 1px solid color-mix(in srgb, var(--gc, var(--accent)) 35%, transparent);
-  background: rgba(255,255,255,0.05);
-  border-radius: 3px;
-  padding: 2px 6px;
+.group-table thead tr {
+  border-bottom: 1px solid var(--border);
+}
+.group-table th {
+  color: var(--subtle);
+  font-weight: 500;
+  text-align: left;
+  padding: 2px 4px 3px;
+}
+.group-table td {
+  padding: 3px 4px;
+  color: var(--muted);
+}
+.group-table-label {
+  color: var(--fg);
+}
+.group-table-num {
+  text-align: right;
+  color: var(--subtle);
   white-space: nowrap;
+}
+.group-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  vertical-align: middle;
 }
 .scenario-card-foot {
   display: flex;
@@ -738,3 +776,44 @@ body {
   transition: color 0.1s, border-color 0.1s;
 }
 .scenario-clear-btn:hover { color: var(--danger); border-color: var(--danger); }
+
+/* ── History run card (auto-saved simulation) ── */
+.history-card--run {
+  border-color: rgba(59,130,246,0.35);
+  position: relative;
+}
+.history-card--run:hover { border-color: var(--accent); }
+
+.history-run-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 1px 4px;
+  border-radius: 2px;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* ── History card group fraction bar (Phase 9E) ── */
+.history-group-bar {
+  display: flex;
+  height: 4px;
+  width: 100%;
+  overflow: hidden;
+}
+.history-group-seg {
+  height: 100%;
+}
+.history-scenario-ctx {
+  font-size: 9px;
+  color: var(--muted);
+  padding: 3px 6px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

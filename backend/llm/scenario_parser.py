@@ -63,6 +63,8 @@ OUTPUT FORMAT — respond with ONLY valid JSON, no markdown, no commentary:
   "event": "<triggering event>",
   "panic_level": "<none | low | moderate | high>",
   "interpretation": "<one sentence explaining your group choices>",
+  "suggested_agents": <integer 5–500>,
+  "suggested_speed": <0.5 | 1 | 2 | 4>,
   "groups": [
     {{ "id": "<snake_case_id>", "label": "<Human Label>", "fraction": <0.0–1.0>, "profile": "<profile_key>" }}
   ]
@@ -72,6 +74,8 @@ RULES:
 - fractions must sum to exactly 1.0
 - use 2–4 groups; never just 1
 - if the user gives explicit counts (e.g. "30 staff, 70 patients"), derive fractions from those
+- suggested_agents: sum explicit person counts; for vague descriptions estimate typical occupancy (office 50–100, hospital 150–250, school class 30, nightclub 200+, stadium 500)
+- suggested_speed: 0.5 for drills/orderly evacuation, 1 for normal emergencies, 2 for fires/moderate panic, 4 for high panic/stampede
 - when in doubt, prefer slower/more cautious profiles
 - output only the JSON object, nothing else"""
 
@@ -141,6 +145,24 @@ def parse_scenario(description: str) -> dict:
     groups = result.get('groups', [])
     if not groups:
         raise ValueError('LLM response contained no groups.')
+
+    # Extract and validate suggested_agents
+    try:
+        suggested_agents = int(result.get('suggested_agents', 50))
+        if not (5 <= suggested_agents <= 500):
+            suggested_agents = 50
+    except (TypeError, ValueError):
+        suggested_agents = 50
+    result['suggested_agents'] = suggested_agents
+
+    # Extract and validate suggested_speed (snap to nearest valid value)
+    try:
+        raw_speed = float(result.get('suggested_speed', 1.0))
+        valid_speeds = [0.25, 0.5, 1.0, 2.0, 4.0]
+        suggested_speed = min(valid_speeds, key=lambda v: abs(v - raw_speed))
+    except (TypeError, ValueError):
+        suggested_speed = 1.0
+    result['suggested_speed'] = suggested_speed
 
     # Normalise fractions so they always sum to exactly 1.0
     total = sum(float(g.get('fraction', 0.0)) for g in groups)

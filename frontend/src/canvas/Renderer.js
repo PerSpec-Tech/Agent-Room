@@ -318,6 +318,24 @@ export class Renderer {
     }
   }
 
+  /** Return a deep copy of accumulated heatmap buffers so a run card can store them. */
+  getHeatmapState() {
+    if (!this.#accumBuf) return null;
+    return {
+      accumBuf:         new Float32Array(this.#accumBuf),
+      speedSumBuf:      new Float32Array(this.#speedSumBuf),
+      totalAgentFrames: this.#totalAgentFrames,
+    };
+  }
+
+  /** Restore previously saved heatmap buffers (e.g. when clicking a SIM history card). */
+  restoreHeatmapData(state) {
+    if (!state) { this.clearHeatmapData(); return; }
+    this.#accumBuf         = new Float32Array(state.accumBuf);
+    this.#speedSumBuf      = new Float32Array(state.speedSumBuf);
+    this.#totalAgentFrames = state.totalAgentFrames;
+  }
+
   /** Expose accumulated heat data for external SVG export. */
   getAccumData() {
     if (!this.#accumBuf) return null;
@@ -336,6 +354,19 @@ export class Renderer {
     a.click();
   }
 
+  /** Return a scaled-down data URL of the current canvas for use as a run thumbnail. */
+  getHeatmapThumbnail() {
+    const maxW = 320;
+    const W    = this.#canvas.width;
+    const H    = this.#canvas.height;
+    const scale = Math.min(1, maxW / W);
+    const tmp   = document.createElement('canvas');
+    tmp.width   = Math.round(W * scale);
+    tmp.height  = Math.round(H * scale);
+    tmp.getContext('2d').drawImage(this.#canvas, 0, 0, tmp.width, tmp.height);
+    return tmp.toDataURL('image/png');
+  }
+
   // ── Agents ─────────────────────────────────────────────────────────────────
 
   #drawAgents() {
@@ -348,23 +379,26 @@ export class Renderer {
       const y     = ag.y * S + S / 2 + O;
       const speed = Math.hypot(ag.vx, ag.vy);
 
-      // When groups are active: colour by group and scale radius by group's physical size
-      const groupCfg = hasGroups
+      // Scale radius by group's physical size when groups are active
+      const groupCfg   = hasGroups
         ? AppState.scenarioGroups.find(g => g.id === ag.group_id) ?? null
         : null;
-      const AR    = S * (groupCfg?.radius ?? 0.4);
-      const color = groupCfg ? this.#groupColor(ag.group_id) : this.#speedColor(speed);
+      const AR         = S * (groupCfg?.radius ?? 0.4);
+      const speedColor = this.#speedColor(speed);
+      const groupColor = groupCfg ? this.#groupColor(ag.group_id) : null;
 
-      ctx.shadowColor = color;
-      ctx.shadowBlur  = 5;
-      ctx.fillStyle   = color;
+      // Fill always shows speed; glow + ring show group identity when groups active
+      ctx.shadowColor = groupColor ?? speedColor;
+      ctx.shadowBlur  = 6;
+      ctx.fillStyle   = speedColor;
       ctx.beginPath();
       ctx.arc(x, y, AR, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.lineWidth   = 1;
+      // Ring: group colour (2 px) when groups active, faint white (1 px) otherwise
+      ctx.strokeStyle = groupColor ?? 'rgba(255,255,255,0.45)';
+      ctx.lineWidth   = groupColor ? 2 : 1;
       ctx.stroke();
 
       if (speed > 0.1) {

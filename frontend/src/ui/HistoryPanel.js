@@ -1,4 +1,5 @@
 import { GRID_ROWS } from '../config.js';
+import { GROUP_COLORS } from './ControlPanel.js';
 
 // Thumbnail colors must match CELL_COLOR in config.js
 const THUMB_COLOR = {
@@ -13,7 +14,7 @@ let _nextId = 0;
 
 export class HistoryPanel {
   #container;
-  #entries = [];    // [{ id, name, cells, thumb }]  newest first
+  #entries = [];    // [{ id, name, cells, thumb, ts, scenarioMeta, scenarioGroups }]  newest first
   #onRestore;       // (cells) => void
   #pendingSave = null;   // { cells } while name input is shown
 
@@ -27,8 +28,12 @@ export class HistoryPanel {
    * Show the name-input row so the user can label and save the current layout.
    * Call this from main.js with a deep copy of AppState.grid.
    */
-  beginSave(cells) {
-    this.#pendingSave = { cells: cells.map(row => [...row]) };
+  beginSave(cells, scenarioMeta = null, scenarioGroups = null) {
+    this.#pendingSave = {
+      cells: cells.map(row => [...row]),
+      scenarioMeta,
+      scenarioGroups,
+    };
     this.#render();
     // Auto-focus the name input on next frame (after DOM is written)
     requestAnimationFrame(() => {
@@ -67,11 +72,13 @@ export class HistoryPanel {
     const now   = new Date();
     const ts    = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     this.#entries.unshift({
-      id:    _nextId++,
-      name:  name.trim() || `Layout ${_nextId}`,
-      cells: this.#pendingSave.cells,
+      id:             _nextId++,
+      name:           name.trim() || `Layout ${_nextId}`,
+      cells:          this.#pendingSave.cells,
       thumb,
       ts,
+      scenarioMeta:   this.#pendingSave.scenarioMeta,
+      scenarioGroups: this.#pendingSave.scenarioGroups,
     });
     this.#pendingSave = null;
     this.#render();
@@ -118,9 +125,28 @@ export class HistoryPanel {
     }
 
     for (const entry of this.#entries) {
+      const hasGroups = entry.scenarioGroups?.length > 0;
+      const ctx = entry.scenarioMeta
+        ? [entry.scenarioMeta.context, entry.scenarioMeta.event].filter(Boolean).join(' · ')
+        : '';
+
+      const groupBar = hasGroups
+        ? `<div class="history-group-bar">${
+            entry.scenarioGroups.map((g, i) =>
+              `<div class="history-group-seg" style="flex:${g.fraction ?? 0};background:${GROUP_COLORS[i % GROUP_COLORS.length]}" title="${this.#esc(g.label)} ${Math.round((g.fraction ?? 0) * 100)}%"></div>`
+            ).join('')
+          }</div>`
+        : '';
+
+      const scenarioLine = ctx
+        ? `<div class="history-scenario-ctx">${this.#esc(ctx)}</div>`
+        : '';
+
       html += `
-        <div class="history-card" data-id="${entry.id}" title="Click to restore">
+        <div class="history-card" data-id="${entry.id}" title="Click to restore layout">
           <img class="history-thumb" src="${entry.thumb}" draggable="false" alt="" />
+          ${groupBar}
+          ${scenarioLine}
           <div class="history-card-footer">
             <span class="history-card-name">${this.#esc(entry.name)}</span>
             <span class="history-card-ts">${entry.ts ?? ''}</span>

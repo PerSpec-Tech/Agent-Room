@@ -42,7 +42,7 @@ export class ControlPanel {
         <button id="btn-reset" class="ctrl-btn" title="Reset (R)">&#8635; Reset</button>
         <button id="btn-clear" class="ctrl-btn" title="Clear canvas">&#10005; Clear</button>
       </div>
-      <div class="ctrl-label speed-label">Speed</div>
+      <div class="ctrl-label speed-label">Sim Speed</div>
       <div class="speed-pills">
         ${SPEED_PRESETS.map(p =>
           `<button class="speed-pill${AppState.speed === p.value ? ' active' : ''}" data-speed="${p.value}">${p.label}</button>`
@@ -123,11 +123,17 @@ export class ControlPanel {
       ? `<span class="scenario-panic panic-${meta.panic_level}">${this.#esc(meta.panic_level)}</span>`
       : '';
 
-    const pills = AppState.scenarioGroups.map((g, i) =>
-      `<span class="group-pill" style="--gc:${GROUP_COLORS[i % GROUP_COLORS.length]}">
-        ${this.#esc(g.label)} ${Math.round((g.fraction ?? 0) * 100)}%
-      </span>`
-    ).join('');
+    const tableRows = AppState.scenarioGroups.map((g, i) => {
+      const pct   = Math.round((g.fraction ?? 0) * 100);
+      const mps   = ((g.desired_speed ?? 1.2) * 0.5).toFixed(1);
+      const color = GROUP_COLORS[i % GROUP_COLORS.length];
+      return `<tr>
+        <td><span class="group-dot" style="background:${color}"></span></td>
+        <td class="group-table-label">${this.#esc(g.label)}</td>
+        <td class="group-table-num">${pct}%</td>
+        <td class="group-table-num">${mps} m/s</td>
+      </tr>`;
+    }).join('');
 
     card.innerHTML = `
       <div class="scenario-card">
@@ -138,7 +144,12 @@ export class ControlPanel {
         ${meta.interpretation
           ? `<p class="scenario-interp">${this.#esc(meta.interpretation)}</p>`
           : ''}
-        <div class="scenario-groups">${pills}</div>
+        <table class="group-table">
+          <thead><tr>
+            <th></th><th>Type</th><th>%</th><th>Speed</th>
+          </tr></thead>
+          <tbody>${tableRows}</tbody>
+        </table>
         <div class="scenario-card-foot">
           <span class="scenario-hint">Applies on Submit</span>
           <button class="scenario-clear-btn" id="btn-clear-scenario">✕ Clear</button>
@@ -155,9 +166,14 @@ export class ControlPanel {
 
   // ── Public API ────────────────────────────────────────────────────────────
 
-  /** Re-render the scenario card after an Analyse call completes. */
+  /** Re-render the scenario card and sync agent count + speed pills from AppState. */
   updateScenario() {
     this.#renderScenarioCard();
+    const agentInput = this.#container.querySelector('#agent-count');
+    if (agentInput) agentInput.value = AppState.agentCount;
+    this.#container.querySelectorAll('.speed-pill').forEach(p => {
+      p.classList.toggle('active', parseFloat(p.dataset.speed) === AppState.speed);
+    });
   }
 
   /** Sync the Play/Pause/Replay button label and class with current sim state. */
