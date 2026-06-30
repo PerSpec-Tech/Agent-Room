@@ -25,7 +25,7 @@ export class SimSocket {
       AppState.stats.evacuated = snap.evacuated;
 
       if (snap.done && AppState.simStatus === 'running') {
-        AppState.simStatus    = 'idle';
+        AppState.simStatus      = 'done';
         AppState.completionTime = snap.elapsed;
       }
 

@@ -32,27 +32,16 @@
     <aside id="sidebar">
       <div id="toolbar"></div>
       <div id="controls"></div>
-      <div class="legend">
-        <p class="sidebar-label">Legend</p>
-        <div class="legend-item"><span class="swatch" style="background:#f0ede8;border:1px solid #bbb"></span>Empty</div>
-        <div class="legend-item"><span class="swatch" style="background:#2a2a2a"></span>Wall</div>
-        <div class="legend-item"><span class="swatch" style="background:#f0ede8;border:2px solid #4a4a52"></span>Exit</div>
-        <div class="legend-item"><span class="swatch" style="background:#6b7280"></span>Obstacle</div>
-        <div class="legend-item">
-          <span class="swatch agent-gradient"></span>Agent speed
-        </div>
-        <div class="legend-item">
-          <span class="swatch" style="background:linear-gradient(to right,hsl(55,100%,48%),hsl(20,100%,48%),hsl(0,100%,48%))"></span>Traffic (low→high)
-        </div>
-        <p class="hint">Right-click to erase</p>
-      </div>
     </aside>
 
     <main id="canvas-area">
       <canvas id="sim-canvas"></canvas>
     </main>
 
-    <aside id="history-panel"></aside>
+    <aside id="history-panel">
+      <div id="layout-panel"></div>
+      <div id="sim-panel"></div>
+    </aside>
 
     <script type="module" src="/src/main.js"></script>
   </body>

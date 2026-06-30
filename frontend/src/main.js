@@ -5,6 +5,7 @@ import { Toolbar } from './ui/Toolbar.js';
 import { ControlPanel } from './ui/ControlPanel.js';
 import { StatsPanel } from './ui/StatsPanel.js';
 import { HistoryPanel } from './ui/HistoryPanel.js';
+import { SimHistoryPanel } from './ui/SimHistoryPanel.js';
 import { SimSocket } from './network/SimSocket.js';
 import { initCellSize, GRID_COLS, GRID_ROWS, CELL_SIZE, CELL, CELL_COLOR } from './config.js';
 
@@ -20,6 +21,7 @@ const stats    = new StatsPanel(document.getElementById('stats-panel'));
 
 // Declare controls early so redraw() can reference it safely (WS may fire before assignment)
 let controls;
+let _prevSimStatus = 'idle';
 
 // ── Redraw ────────────────────────────────────────────────────────────────────
 function redraw() {
@@ -28,6 +30,30 @@ function redraw() {
   controls?.updateSimState();
   updateCanvasGlow();
   updateWorkflow();
+
+  // Auto-save a run card the moment simulation completes
+  if (AppState.simStatus === 'done' && _prevSimStatus !== 'done') {
+    _autoSaveRun();
+  }
+  _prevSimStatus = AppState.simStatus;
+}
+
+function _autoSaveRun() {
+  const meta  = AppState.scenarioMeta;
+  const parts = meta
+    ? [meta.context, meta.event].filter(Boolean)
+    : [];
+  const label = parts.length
+    ? `${parts.join(' ')} · ${AppState.totalAgents} agents`
+    : `Run · ${AppState.totalAgents} agents`;
+  const thumb = renderer.getHeatmapThumbnail();
+  const runState = {
+    heatmapState:   renderer.getHeatmapState(),
+    completionTime: AppState.completionTime,
+    stats:          { ...AppState.stats },
+    totalAgents:    AppState.totalAgents,
+  };
+  simHistoryPanel.addRunCard(label, thumb, AppState.grid, meta, AppState.scenarioGroups, runState);
 }
 
 // ── Canvas glow ───────────────────────────────────────────────────────────────
@@ -50,24 +76,51 @@ function updateWorkflow() {
   s3.className = `wf-step ${simActive ? 'active' : ''}`;
 }
 
-// ── History panel (right column) ──────────────────────────────────────────────
+// ── History panels (right column) ────────────────────────────────────────────
+function restoreGrid(cells) {
+  renderer.clearHeatmapData();
+  resetLocalState();
+  AppState.clearGrid();
+  for (let r = 0; r < GRID_ROWS && r < cells.length; r++) {
+    for (let c = 0; c < GRID_COLS && c < (cells[r]?.length ?? 0); c++) {
+      AppState.grid[r][c] = cells[r][c] ?? CELL.EMPTY;
+    }
+  }
+  redraw();
+}
+
 const historyPanel = new HistoryPanel(
-  document.getElementById('history-panel'),
-  (cells) => {
-    renderer.clearHeatmapData();
-    resetLocalState();
+  document.getElementById('layout-panel'),
+  restoreGrid,
+);
+
+const simHistoryPanel = new SimHistoryPanel(
+  document.getElementById('sim-panel'),
+  (cells, runState, scenarioMeta, scenarioGroups) => {
+    // Restore heatmap buffers before touching AppState
+    renderer.restoreHeatmapData(runState?.heatmapState ?? null);
+    // Reset grid cells (use clearGrid for fresh grid array, then fill)
     AppState.clearGrid();
     for (let r = 0; r < GRID_ROWS && r < cells.length; r++) {
       for (let c = 0; c < GRID_COLS && c < (cells[r]?.length ?? 0); c++) {
         AppState.grid[r][c] = cells[r][c] ?? CELL.EMPTY;
       }
     }
+    // Reinstate the done state so the completion banner and heatmap render
+    AppState.simStatus      = 'done';
+    AppState.agents         = [];
+    AppState.completionTime = runState?.completionTime ?? null;
+    AppState.stats          = runState?.stats ? { ...runState.stats } : { elapsed: 0, remaining: 0, evacuated: 0 };
+    AppState.totalAgents    = runState?.totalAgents ?? 0;
+    AppState.scenarioMeta   = scenarioMeta ?? null;
+    AppState.scenarioGroups = scenarioGroups ?? null;
+    _prevSimStatus          = 'done';   // prevent re-triggering auto-save
     redraw();
   },
 );
 
-document.getElementById('history-panel').addEventListener('history:save-request', () => {
-  historyPanel.beginSave(AppState.grid);
+document.getElementById('layout-panel').addEventListener('history:save-request', () => {
+  historyPanel.beginSave(AppState.grid, AppState.scenarioMeta, AppState.scenarioGroups);
 });
 
 // ── WebSocket ─────────────────────────────────────────────────────────────────
@@ -98,6 +151,7 @@ function resetLocalState() {
   AppState.agents         = [];
   AppState.completionTime = null;
   AppState.stats          = { elapsed: 0, remaining: 0, evacuated: 0 };
+  _prevSimStatus          = 'idle';
 }
 
 // ── SVG builder ───────────────────────────────────────────────────────────────
@@ -209,10 +263,32 @@ controls = new ControlPanel(document.getElementById('controls'), {
     redraw();
   },
 
+  async onAnalyse(description) {
+    try {
+      const data = await post('/api/scenario/parse', { description });
+      AppState.scenarioGroups = data.groups;
+      AppState.scenarioMeta   = {
+        context:     data.context,
+        event:       data.event,
+        panic_level: data.panic_level,
+      };
+      if (typeof data.suggested_agents === 'number') {
+        AppState.agentCount = data.suggested_agents;
+      }
+      if (typeof data.suggested_speed === 'number') {
+        AppState.speed = data.suggested_speed;
+        post('/api/sim/speed', { value: data.suggested_speed }).catch(() => {});
+      }
+      controls.updateScenario();
+    } catch (_) {}
+  },
+
   async onSubmit() {
     try {
       renderer.clearHeatmapData();
-      const data = await post('/api/grid', AppState.toJSON());
+      const payload = AppState.toJSON();
+      if (AppState.scenarioGroups?.length) payload.groups = AppState.scenarioGroups;
+      const data = await post('/api/grid', payload);
       AppState.totalAgents  = data.agents;
       AppState.simStatus    = 'idle';
       AppState.completionTime = null;

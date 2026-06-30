@@ -1,0 +1,171 @@
+{
+  "version": "1.0",
+  "cell_meters": 0.5,
+  "note": "All speed values are in cells/s. Multiply by cell_meters (0.5) to convert to real-world m/s. Radius is in cells. Tau (relaxation time) is in seconds.",
+
+  "profiles": {
+
+    "ambulatory_normal": {
+      "label": "General Adult",
+      "desired_speed": 1.2,
+      "tau": 0.5,
+      "radius": 0.4,
+      "real_world_speed_ms": 0.60,
+      "description": "Healthy adult occupant in a calm, ordered evacuation. Baseline for most building types.",
+      "sources": [
+        "Helbing, D., Farkas, I. & Vicsek, T. (2000). Simulating dynamical features of escape panic. Nature 407, 487–490.",
+        "SFPE Handbook of Fire Protection Engineering (4th ed.), Table 3-14: Walking speeds by population type."
+      ]
+    },
+
+    "ambulatory_fast": {
+      "label": "Fit Adult / Staff",
+      "desired_speed": 1.6,
+      "tau": 0.45,
+      "radius": 0.4,
+      "real_world_speed_ms": 0.80,
+      "description": "Physically fit adult or trained staff member. Higher urgency but no panic. Typical for office workers responding to a fire alarm.",
+      "sources": [
+        "SFPE Handbook (4th ed.), Table 3-14: upper bound for ambulatory adult speed.",
+        "Purser, D. & Bensilum, M. (2001). Quantification of behaviour for engineering design standards and escape time calculations. Safety Science 38(2), 157–182."
+      ]
+    },
+
+    "ambulatory_slow": {
+      "label": "Elderly / Cautious",
+      "desired_speed": 0.72,
+      "tau": 0.65,
+      "radius": 0.4,
+      "real_world_speed_ms": 0.36,
+      "description": "Older adult (65+) or anyone moving cautiously — e.g. hospital patient who is ambulatory but slow. Higher relaxation time reflects reduced agility.",
+      "sources": [
+        "Predtechenskii, V.M. & Milinskii, A.I. (1978). Planning for Foot Traffic in Buildings. Amerind Publishing, New Delhi.",
+        "SFPE Handbook (4th ed.), Table 3-14: elderly pedestrian speed range 0.61–0.84 m/s.",
+        "Daamen, W. & Hoogendoorn, S.P. (2003). Experimental research of pedestrian walking behaviour. Transportation Research Record 1828."
+      ]
+    },
+
+    "mobility_impaired": {
+      "label": "Mobility Impaired",
+      "desired_speed": 0.36,
+      "tau": 0.9,
+      "radius": 0.55,
+      "real_world_speed_ms": 0.18,
+      "description": "Wheelchair user, person on crutches, or non-ambulatory individual requiring assistance. Larger radius accounts for wheelchair width. Very slow in congested areas.",
+      "sources": [
+        "Predtechenskii, V.M. & Milinskii, A.I. (1978). Wheelchair average speed 0.69 m/s in open; significantly lower in crowds.",
+        "UK Building Regulations Part M (2015): wheelchair turning circle 1500 mm → radius ~0.75 m, mapped to 1.5 cells.",
+        "Boyce, K.E., Shields, T.J. & Silcock, G.W.H. (1999). Towards the characterisation of building occupancies for fire safety engineering. Fire and Materials 23(2)."
+      ]
+    },
+
+    "child": {
+      "label": "Child (5–12 yr)",
+      "desired_speed": 0.88,
+      "tau": 0.5,
+      "radius": 0.3,
+      "real_world_speed_ms": 0.44,
+      "description": "School-age child. Shorter stride and smaller body radius. Speed is lower than adults but not as low as elderly; behaviour can be erratic under stress.",
+      "sources": [
+        "SFPE Handbook (4th ed.), Table 3-14: children walking speed 0.76–0.91 m/s.",
+        "Daamen, W. & Hoogendoorn, S.P. (2003). Experimental research of pedestrian walking behaviour. TRR 1828."
+      ]
+    },
+
+    "panic_moderate": {
+      "label": "Moderate Panic",
+      "desired_speed": 2.0,
+      "tau": 0.35,
+      "radius": 0.4,
+      "real_world_speed_ms": 1.00,
+      "description": "Heightened urgency: fast walking or jogging, mild competitive behaviour, some pushing. Typical for a fire in a visible but not immediately life-threatening location.",
+      "sources": [
+        "Helbing, D., Farkas, I. & Vicsek, T. (2000). Panic study: intermediate panic level corresponds to v_0 ≈ 1.5 m/s, τ ≈ 0.3–0.5 s.",
+        "Fridolf, K. et al. (2013). Movement speed and exit choice in rail tunnel evacuation. Fire Safety Journal 59."
+      ]
+    },
+
+    "panic_high": {
+      "label": "High Panic / Running",
+      "desired_speed": 2.4,
+      "tau": 0.25,
+      "radius": 0.4,
+      "real_world_speed_ms": 1.20,
+      "description": "Extreme panic: running, aggressive pushing, herding effects. Arching and clogging at exits become pronounced. Use for mass-casualty events, sudden structural collapse, or active-threat scenarios.",
+      "sources": [
+        "Helbing, D., Farkas, I. & Vicsek, T. (2000). High-panic scenario: v_0 up to 3 m/s, τ = 0.3 s; arching instability at bottlenecks.",
+        "Helbing, D. & Johansson, A. (2009). Pedestrian crowd and evacuation dynamics. Encyclopedia of Complexity and Systems Science."
+      ]
+    },
+
+    "staff_trained": {
+      "label": "Trained Staff / Security",
+      "desired_speed": 1.8,
+      "tau": 0.4,
+      "radius": 0.4,
+      "real_world_speed_ms": 0.90,
+      "description": "Emergency responder, security officer, or trained evacuation warden. Moves faster than the general population and with lower hesitation. May move against crowd flow to assist others.",
+      "sources": [
+        "Purser, D. & Bensilum, M. (2001). Quantification of behaviour for engineering design standards. Safety Science 38(2).",
+        "SFPE Handbook (4th ed.): staff movement speeds in fire drills typically 0.8–1.1 m/s."
+      ]
+    }
+
+  },
+
+  "scenario_presets": {
+    "office_fire_alarm": {
+      "description": "Office building, fire alarm activation, normal working hours. Occupants are healthy adults; some staff are trained wardens.",
+      "groups": [
+        { "id": "staff",    "label": "Trained Staff",  "fraction": 0.15, "profile": "staff_trained" },
+        { "id": "workers",  "label": "Office Workers", "fraction": 0.85, "profile": "ambulatory_fast" }
+      ]
+    },
+    "hospital_fire": {
+      "description": "Hospital ward evacuation — mix of staff, ambulatory patients, and non-ambulatory patients.",
+      "groups": [
+        { "id": "staff",    "label": "Clinical Staff",     "fraction": 0.30, "profile": "staff_trained" },
+        { "id": "patients", "label": "Ambulatory Patients","fraction": 0.45, "profile": "ambulatory_slow" },
+        { "id": "assisted", "label": "Non-ambulatory",     "fraction": 0.25, "profile": "mobility_impaired" }
+      ]
+    },
+    "hospital_earthquake": {
+      "description": "Hospital during earthquake. Structural damage reduces mobility for all; many patients cannot self-evacuate. Staff move carefully due to debris.",
+      "groups": [
+        { "id": "staff",    "label": "Staff (careful)",    "fraction": 0.30, "profile": "ambulatory_slow" },
+        { "id": "patients", "label": "Ambulatory Patients","fraction": 0.40, "profile": "ambulatory_slow" },
+        { "id": "assisted", "label": "Non-ambulatory",     "fraction": 0.30, "profile": "mobility_impaired" }
+      ]
+    },
+    "school_fire_drill": {
+      "description": "School building fire drill. Mix of children and adult teachers. Orderly, practised evacuation.",
+      "groups": [
+        { "id": "teachers", "label": "Teachers",  "fraction": 0.10, "profile": "staff_trained" },
+        { "id": "children", "label": "Children",  "fraction": 0.90, "profile": "child" }
+      ]
+    },
+    "nightclub_fire": {
+      "description": "Nightclub emergency, fire visible. High panic, low lighting, crowd compressed near exits.",
+      "groups": [
+        { "id": "crowd",    "label": "Panicking Crowd", "fraction": 0.90, "profile": "panic_high" },
+        { "id": "staff",    "label": "Venue Staff",     "fraction": 0.10, "profile": "staff_trained" }
+      ]
+    },
+    "shopping_centre_alert": {
+      "description": "Shopping centre security alert. General public — wide age range. Moderate urgency.",
+      "groups": [
+        { "id": "adults",   "label": "Adults",    "fraction": 0.60, "profile": "ambulatory_normal" },
+        { "id": "elderly",  "label": "Elderly",   "fraction": 0.15, "profile": "ambulatory_slow" },
+        { "id": "children", "label": "Children",  "fraction": 0.15, "profile": "child" },
+        { "id": "impaired", "label": "Impaired",  "fraction": 0.10, "profile": "mobility_impaired" }
+      ]
+    },
+    "stadium_evacuation": {
+      "description": "Stadium crowd evacuation — fit, mostly young adults. Moderate-to-high urgency.",
+      "groups": [
+        { "id": "crowd",    "label": "Crowd",  "fraction": 0.90, "profile": "panic_moderate" },
+        { "id": "staff",    "label": "Staff",  "fraction": 0.10, "profile": "staff_trained" }
+      ]
+    }
+  }
+}

@@ -1,5 +1,150 @@
 # Agent-Room — UI Design Proposal
 
+---
+
+## Phase 10 — Scenario AI Redesign *(proposal, pending approval)*
+
+### The core problem
+
+The LLM scenario feature is the most technically impressive part of the app — it classifies occupants into research-backed movement groups from plain language. But it lives in a 180 px sidebar column with a 3-row textarea, a small button, and a table at 10px font size. It looks like a secondary option, not a primary feature.
+
+The result: a first-time user can easily miss it entirely, run the simulation with default homogeneous agents, and never discover what the app is actually capable of.
+
+---
+
+### What the user suggested vs what I'd recommend
+
+**User idea:** two explicit modes — "Manual" and "AI" — with a toggle button. When AI is selected, a larger LLM panel appears.
+
+**Why I'd push back on a hard toggle:**
+- A mode switch adds a conceptual model users have to learn and maintain ("what mode am I in?")
+- It implies Manual and AI are mutually exclusive. They aren't — you can use AI to set group parameters and still manually adjust the agent count
+- The current setup is *already* optional: ignore the textarea and Submit works fine. The problem isn't the model, it's the visual weight
+- A toggle would likely cause the same confusion as the current layout, just with an extra click
+
+**What I'd do instead:** Keep AI as the *enhanced optional path* but give it visual prominence that makes it feel like a feature highlight, not an afterthought. The "zero config" path (just Submit with defaults) remains always accessible without any toggle.
+
+---
+
+### Proposed redesign: Scenario panel as a first-class section
+
+#### Layout change: widen the left sidebar
+
+Currently 180px. Proposed: **260px**.
+
+The extra 80px sounds small but it:
+- Lets the group table render at readable font sizes (13px instead of 10px)
+- Gives the textarea room to breathe
+- Allows proper padding inside the scenario card
+- Doesn't meaningfully shrink the canvas on a typical 1440px monitor (canvas goes from ~1090px to ~1010px — imperceptible in practice)
+
+#### Sidebar structure (proposed)
+
+```
+┌─────────────────────────────┐  260px
+│  TOOLS                      │
+│  ┌──── Wall         [1] ─┐  │
+│  ├──── Exit         [2] ─┤  │
+│  ├──── Obstacle     [3] ─┤  │
+│  └──── Eraser       [4] ─┘  │
+│  ─────────────────────────  │
+│  ✦ SCENARIO AI              │  ← new section label style
+│  ┌─────────────────────────┐│
+│  │ Describe the emergency… ││  ← 5-row textarea, full width
+│  │                         ││
+│  │                         ││
+│  │                         ││
+│  └─────────────────────────┘│
+│  [ ✦  Analyse Scenario    ] │  ← full-width primary button
+│                             │
+│  ─ result card below ─────  │  ← only visible after Analyse
+│  ┌─────────────────────────┐│
+│  │ Hospital  ·  Fire  HIGH ││
+│  │ ─────────────────────── ││
+│  │ ● General Adult  60% 0.6││
+│  │ ● Trained Staff  40% 0.9││  ← group table, 13px, readable
+│  │ ─────────────────────── ││
+│  │ Agents  [–] [ 80 ] [+]  ││  ← stepper inside the card
+│  └─────────────────────────┘│
+│  ─────────────────────────  │
+│  SIMULATION                 │
+│  [ ▶  Play               ] │
+│  [↺ Reset]  [✕ Clear]      │
+│  Sim Speed  ¼ ½ 1 2 4      │
+│  ─────────────────────────  │
+│  EXPORT                     │
+│  [⬇ PNG]  [⬇ SVG]         │
+└─────────────────────────────┘
+```
+
+Key differences from current:
+- "SCENARIO AI" label has a `✦` prefix and slightly different color (accent-tinted, not pure muted grey) — distinguishes this section as special
+- Textarea is 5 rows, not 3
+- Analyse button is full-width primary (same visual weight as Submit/Play), not a small outlined button
+- Agent count moves **inside** the scenario result card as a `[–] [count] [+]` stepper — this makes the connection between "AI suggested 80 agents" and the count explicit
+- Submit becomes a dedicated button at the bottom of the result card (not a separate section)
+- The Simulation section is simplified: just Play, Reset/Clear, and Sim Speed
+
+#### The "quick start" preset strip
+
+Between the textarea and the Analyse button, a horizontal strip of three scenario preset chips:
+
+```
+Presets:  [🔥 Office Fire]  [🏥 Hospital EQ]  [🎉 Nightclub]
+```
+
+Clicking a preset populates the textarea and immediately triggers Analyse. These are zero-friction entry points for users who don't know what to type. Backend already has these as `scenario_presets` in `profiles.json` — the chips just pre-fill the textarea and call Analyse.
+
+This directly addresses onboarding: a user who doesn't know what to write has three one-click starting points, each demonstrating what the feature does.
+
+#### Visual identity for the AI section
+
+The scenario card gets a distinct treatment to signal "this is AI-generated, not a form":
+- Left-side accent border: 3px solid `var(--accent)` (same blue as active tool / buttons)
+- Subtle blue-tinted background: `rgba(59,130,246,0.04)`
+- The panic level badge is more prominent: color-coded pill (green/amber/red) at full contrast, not the current tiny muted text
+- Interpretation text stays but is limited to 2 lines with a "more" expand if longer
+
+#### Agent count redesign
+
+Remove the standalone `<input type="number">` label. The agent count lives in two places:
+1. **Inside the scenario card** (when AI is active) — as a stepper `[–] [80] [+]` with the AI's suggested value pre-filled and a "suggested by AI" hint below
+2. **As a simple number input** in the Simulation section (when no scenario) — only visible when no AI card is shown, for the manual path
+
+This eliminates the awkward current state where "Agents: 50" sits as a disconnected label below a scenario card that already suggests a different count.
+
+#### Submit button location
+
+Move "Submit Scenario" to the **bottom of the scenario card** when a scenario is active. When no scenario is active, it stays as a standalone button in the Simulation section. This makes the connection: "I described my scenario → I reviewed the groups and count → I submit" — one visual unit.
+
+---
+
+### What we are explicitly NOT doing
+
+- **No manual/AI toggle switch** — the current opt-in model is correct; we're fixing the visual weight, not the architecture
+- **No modal or drawer** — opening a separate overlay for the scenario breaks flow and hides the canvas while you type
+- **No canvas resize trick** — some proposals use a resizable sidebar; this adds complexity with minimal benefit given 260px is enough
+- **No new LLM providers or streaming UI** — the API integration is fine; this is purely a visual redesign
+
+---
+
+### Implementation plan (if approved)
+
+| Step | Change | Scope |
+|------|--------|-------|
+| A | Widen sidebar: `/ 260px 1fr 170px` in body grid | CSS: 1 line |
+| B | Scenario section label style + textarea to 5 rows | CSS + HTML |
+| C | Analyse button promoted to full-width primary | CSS |
+| D | Preset chip strip (3 chips, click → populate + analyse) | JS + CSS |
+| E | Result card: panic badge redesign, group table at 13px | CSS |
+| F | Agent stepper `[–][count][+]` inside the result card | ControlPanel.js + CSS |
+| G | Submit button moves inside the card (conditional placement) | ControlPanel.js |
+| H | Simulation section simplified (agent count removed when scenario active) | ControlPanel.js |
+
+Steps A–C are CSS-only and risk-free. D is the largest (new preset logic). E–H are moderate JS changes.
+
+---
+
 ## 1. Current State Assessment
 
 ### What works
