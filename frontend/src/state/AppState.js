@@ -4,6 +4,8 @@ function makeEmptyGrid() {
   return Array.from({ length: GRID_ROWS }, () => new Array(GRID_COLS).fill(CELL.EMPTY));
 }
 
+const MAX_UNDO = 25;
+
 export const AppState = {
   grid: makeEmptyGrid(),
   activeTool: 'wall',
@@ -12,9 +14,20 @@ export const AppState = {
   agentCount: 50,
   speed: 1,
   stats: { elapsed: 0, remaining: 0, evacuated: 0 },
-  totalAgents: 0,       // set when grid is submitted
-  completionTime: null, // set (seconds) when all agents evacuate
-  hoverCell: null,      // { row, col, cellType } or null — set by GridEditor for paint preview
+  totalAgents: 0,
+  completionTime: null,
+  hoverCell: null,
+
+  // Scenario
+  scenarioGroups: null,
+  scenarioMeta: null,
+  scenarioDescription: '',
+
+  // DXF
+  dxfMeta: null,
+
+  // Undo stack (array of grid snapshots, newest last)
+  _undoStack: [],
 
   setCell(row, col, type) {
     if (row < 0 || row >= GRID_ROWS || col < 0 || col >= GRID_COLS) return;
@@ -28,9 +41,25 @@ export const AppState = {
     this.simStatus      = 'idle';
     this.totalAgents    = 0;
     this.completionTime = null;
+    this._undoStack     = [];
+  },
+
+  /** Save current grid to undo stack (call before a destructive edit). */
+  pushUndo() {
+    this._undoStack.push(this.grid.map(row => [...row]));
+    if (this._undoStack.length > MAX_UNDO) this._undoStack.shift();
+  },
+
+  /** Restore previous grid from undo stack. Returns true if successful. */
+  popUndo() {
+    if (!this._undoStack.length) return false;
+    this.grid = this._undoStack.pop();
+    return true;
   },
 
   toJSON() {
-    return { rows: GRID_ROWS, cols: GRID_COLS, cells: this.grid, agentCount: this.agentCount };
+    const base = { rows: GRID_ROWS, cols: GRID_COLS, cells: this.grid, agentCount: this.agentCount };
+    if (this.scenarioGroups?.length) base.groups = this.scenarioGroups;
+    return base;
   },
 };

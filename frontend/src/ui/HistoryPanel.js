@@ -13,9 +13,9 @@ let _nextId = 0;
 
 export class HistoryPanel {
   #container;
-  #entries = [];    // [{ id, name, cells, thumb }]  newest first
+  #entries = [];    // [{ id, name, cells, thumb, isSim }]  newest first
   #onRestore;       // (cells) => void
-  #pendingSave = null;   // { cells } while name input is shown
+  #pendingSave = null;
 
   constructor(container, onRestore) {
     this.#container = container;
@@ -24,9 +24,23 @@ export class HistoryPanel {
   }
 
   /**
-   * Show the name-input row so the user can label and save the current layout.
-   * Call this from main.js with a deep copy of AppState.grid.
+   * Auto-save a completed simulation run as a SIM card.
+   * thumb: data URL from renderer.getHeatmapThumbnail(), or null.
    */
+  addSimCard(name, cells, thumb) {
+    const now = new Date();
+    const ts  = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+    this.#entries.unshift({
+      id:    _nextId++,
+      name,
+      cells: cells.map(row => [...row]),
+      thumb: thumb ?? this.#makeThumbnail(cells),
+      ts,
+      isSim: true,
+    });
+    this.#render();
+  }
+
   beginSave(cells) {
     this.#pendingSave = { cells: cells.map(row => [...row]) };
     this.#render();
@@ -118,10 +132,12 @@ export class HistoryPanel {
     }
 
     for (const entry of this.#entries) {
+      const simClass = entry.isSim ? ' sim-card' : '';
       html += `
-        <div class="history-card" data-id="${entry.id}" title="Click to restore">
+        <div class="history-card${simClass}" data-id="${entry.id}" title="Click to restore">
           <img class="history-thumb" src="${entry.thumb}" draggable="false" alt="" />
           <div class="history-card-footer">
+            ${entry.isSim ? '<span class="sim-badge">SIM</span>' : ''}
             <span class="history-card-name">${this.#esc(entry.name)}</span>
             <span class="history-card-ts">${entry.ts ?? ''}</span>
             <button class="history-delete-btn" data-id="${entry.id}" title="Delete">×</button>

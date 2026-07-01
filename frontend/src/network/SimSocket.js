@@ -14,6 +14,8 @@ export class SimSocket {
 
   connect() {
     if (this.#dead) return;
+    // Already have an open or connecting socket — don't create another
+    if (this.#ws && (this.#ws.readyState === WebSocket.OPEN || this.#ws.readyState === WebSocket.CONNECTING)) return;
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     this.#ws = new WebSocket(`${proto}//${location.host}${WS_PATH}`);
 
@@ -25,7 +27,7 @@ export class SimSocket {
       AppState.stats.evacuated = snap.evacuated;
 
       if (snap.done && AppState.simStatus === 'running') {
-        AppState.simStatus    = 'idle';
+        AppState.simStatus      = 'done';
         AppState.completionTime = snap.elapsed;
       }
 

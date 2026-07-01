@@ -1,59 +1,142 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Agent-Room — Evacuation Simulator</title>
-    <link rel="stylesheet" href="/src/style.css" />
-  </head>
-  <body>
-    <header id="header">
-      <span class="brand">Agent-Room</span>
-      <div id="workflow-indicator">
-        <div class="wf-step active" id="wf-step-1">
-          <span class="wf-num">1</span>
-          <span class="wf-text">Draw</span>
-        </div>
-        <span class="wf-arrow">→</span>
-        <div class="wf-step" id="wf-step-2">
-          <span class="wf-num">2</span>
-          <span class="wf-text">Submit</span>
-        </div>
-        <span class="wf-arrow">→</span>
-        <div class="wf-step" id="wf-step-3">
-          <span class="wf-num">3</span>
-          <span class="wf-text">Simulate</span>
-        </div>
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent·Room — Evacuation Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body data-stage="landing">
+
+  <!-- ═══════════════════════════ LANDING ═══════════════════════════ -->
+  <div id="landing">
+    <canvas id="landing-canvas"></canvas>
+    <div class="landing-brand">▣ Agent·Room</div>
+    <div class="landing-content">
+      <p class="landing-eyebrow">Pedestrian Evacuation Research Tool</p>
+      <h1 class="landing-headline">Draw a space.<br>Describe the crowd.<br>Watch it unfold.</h1>
+      <div class="landing-actions">
+        <button id="btn-begin" class="btn-primary btn-landing">→ Begin Designing</button>
+        <button id="btn-landing-dxf" class="btn-outline btn-landing">⬆ Upload Floor Plan</button>
+        <input type="file" id="landing-dxf-input" accept=".dxf" style="display:none" />
       </div>
-      <div id="stats-panel"></div>
+    </div>
+    <div class="landing-footer">
+      <span>Social Force Model</span><span class="sep">·</span>
+      <span>Claude AI scenario engine</span><span class="sep">·</span>
+      <span>Live density heatmap</span>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════ APP ═══════════════════════════ -->
+  <div id="app">
+
+    <!-- Shared header -->
+    <header id="header">
+      <button id="btn-back" class="back-btn">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 2 4 7l5 5"/></svg>
+        Back
+      </button>
+      <nav id="stage-crumb" aria-label="Workflow steps"></nav>
+      <div id="header-right">
+        <div id="header-stats"></div>
+      </div>
     </header>
 
-    <aside id="sidebar">
-      <div id="toolbar"></div>
-      <div id="controls"></div>
-      <div class="legend">
-        <p class="sidebar-label">Legend</p>
-        <div class="legend-item"><span class="swatch" style="background:#f0ede8;border:1px solid #bbb"></span>Empty</div>
-        <div class="legend-item"><span class="swatch" style="background:#2a2a2a"></span>Wall</div>
-        <div class="legend-item"><span class="swatch" style="background:#f0ede8;border:2px solid #4a4a52"></span>Exit</div>
-        <div class="legend-item"><span class="swatch" style="background:#6b7280"></span>Obstacle</div>
-        <div class="legend-item">
-          <span class="swatch agent-gradient"></span>Agent speed
-        </div>
-        <div class="legend-item">
-          <span class="swatch" style="background:linear-gradient(to right,hsl(55,100%,48%),hsl(20,100%,48%),hsl(0,100%,48%))"></span>Traffic (low→high)
-        </div>
-        <p class="hint">Right-click to erase</p>
-      </div>
-    </aside>
+    <!-- Draw stage: floating tool pill (absolutely positioned over canvas) -->
+    <div id="draw-toolbar" role="toolbar" aria-label="Drawing tools"></div>
 
-    <main id="canvas-area">
-      <canvas id="sim-canvas"></canvas>
-    </main>
+    <!-- Scenario stage: right-side AI panel -->
+    <aside id="scenario-panel"></aside>
 
+    <!-- Simulate stage: history sidebar -->
     <aside id="history-panel"></aside>
 
-    <script type="module" src="/src/main.js"></script>
-  </body>
+    <!-- Canvas — always in DOM, layout-shifted per stage -->
+    <main id="canvas-area">
+      <div id="canvas-wrap">
+        <canvas id="sim-canvas"></canvas>
+      </div>
+      <div id="empty-state" aria-hidden="true">
+        <div class="empty-inner">
+          <div class="empty-icon">⬚</div>
+          <p class="empty-title">Draw your floor plan</p>
+          <p class="empty-sub">Start with walls <kbd>1</kbd> · add an exit <kbd>2</kbd> · then continue</p>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom bar — content swaps per stage -->
+    <footer id="bottom-bar">
+      <div id="draw-actions" class="bar-section">
+        <div class="bar-left">
+          <button id="btn-save-layout" class="btn-ghost btn-sm">+ Save Layout</button>
+        </div>
+        <div class="bar-right">
+          <button id="btn-goto-compare" class="btn-outline btn-sm" title="Coming in next update">⇔ Compare Variants</button>
+          <button id="btn-continue" class="btn-primary btn-sm" disabled>Set Scenario →</button>
+        </div>
+      </div>
+      <div id="sim-controls" class="bar-section">
+        <div class="bar-left">
+          <button id="btn-playpause" class="btn-play">▶ Play</button>
+          <button id="btn-reset"  class="btn-ghost btn-sm">↺ Reset</button>
+          <button id="btn-png"    class="btn-ghost btn-sm">↓ PNG</button>
+          <button id="btn-svg"    class="btn-ghost btn-sm">↓ SVG</button>
+        </div>
+        <div class="bar-center">
+          <div id="speed-pills" class="speed-pills"></div>
+        </div>
+        <div class="bar-right">
+          <button id="btn-back-draw" class="btn-ghost btn-sm">← Edit Plan</button>
+        </div>
+      </div>
+    </footer>
+
+  </div>
+
+  <!-- ═══════════════════════════ ROOM CREATOR MODAL ═══════════════════════════ -->
+  <div id="room-creator" class="modal-overlay" hidden>
+    <div class="modal-box">
+      <div class="modal-head">
+        <span class="modal-title">⬚ Create Room</span>
+        <button class="modal-x" id="btn-room-close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="room-fields">
+          <label class="room-field">
+            <span class="room-field-label">Width</span>
+            <div class="room-field-row">
+              <input id="room-w" class="room-input" type="number" value="8" min="1" max="40" step="0.5" />
+              <span class="room-unit">m</span>
+            </div>
+          </label>
+          <span class="room-cross">×</span>
+          <label class="room-field">
+            <span class="room-field-label">Height</span>
+            <div class="room-field-row">
+              <input id="room-h" class="room-input" type="number" value="6" min="1" max="30" step="0.5" />
+              <span class="room-unit">m</span>
+            </div>
+          </label>
+        </div>
+        <canvas id="room-preview-canvas" class="room-preview-canvas" width="220" height="110"></canvas>
+        <p class="room-hint">Room will be centred on the grid · <span id="room-size-label"></span></p>
+      </div>
+      <div class="modal-foot">
+        <button id="btn-room-cancel" class="btn-ghost">Cancel</button>
+        <button id="btn-room-create" class="btn-primary">Create Room</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dimension tooltip -->
+  <div id="grid-tooltip" hidden></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
 </html>

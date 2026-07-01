@@ -1,15 +1,13 @@
 import { GRID_COLS, GRID_ROWS, CELL_SIZE, CELL_COLOR, CELL, RULER_SIZE, CELL_METERS } from '../config.js';
 import { AppState } from '../state/AppState.js';
 
-const O = RULER_SIZE;  // pixel offset — fixed regardless of CELL_SIZE
-
 export class Renderer {
   #canvas;
   #ctx;
   #densityBuf       = new Float32Array(GRID_ROWS * GRID_COLS);
-  #accumBuf         = null;   // cumulative agent-presence count per cell
-  #speedSumBuf      = null;   // cumulative sum of agent speeds per cell (for avg speed calc)
-  #totalAgentFrames = 0;      // total agent-frame budget for absolute density normalization
+  #accumBuf         = null;
+  #speedSumBuf      = null;
+  #totalAgentFrames = 0;
 
   constructor(canvas) {
     this.#canvas = canvas;
@@ -17,21 +15,29 @@ export class Renderer {
     this.resize();
   }
 
-  /** Call after CELL_SIZE changes (window resize). */
+  /** O is re-read every call so DXF mode (RULER_SIZE=0) takes effect after resize(). */
+  get #O() { return RULER_SIZE; }
+
+  /** Call after CELL_SIZE or RULER_SIZE changes. */
   resize() {
-    this.#canvas.width  = GRID_COLS * CELL_SIZE + O;
-    this.#canvas.height = GRID_ROWS * CELL_SIZE + O;
+    const O = RULER_SIZE;
+    this.#canvas.width  = GRID_COLS * CELL_SIZE + this.#O;
+    this.#canvas.height = GRID_ROWS * CELL_SIZE + this.#O;
   }
 
-  /** Call when the user resets or submits a new scenario to clear accumulated data. */
   clearHeatmapData() {
     this.#accumBuf         = null;
     this.#speedSumBuf      = null;
     this.#totalAgentFrames = 0;
   }
 
+  /** Returns a data URL of the current canvas scaled to thumbnail size. */
+  getHeatmapThumbnail() {
+    return this.#canvas.toDataURL('image/png');
+  }
+
   draw() {
-    this.#drawRuler();
+    if (RULER_SIZE > 0) this.#drawRuler();
     this.#drawCells();
     this.#drawGridLines();
     this.#drawHoverPreview();
@@ -45,28 +51,28 @@ export class Renderer {
     if (AppState.completionTime !== null && AppState.agents.length === 0 && AppState.stats.evacuated > 0) {
       this.#drawCompletionBanner();
     }
-    this.#drawEmptyState();
   }
 
   // ── Ruler ──────────────────────────────────────────────────────────────────
 
   #drawRuler() {
+    const O   = this.#O;
     const ctx  = this.#ctx;
     const S    = CELL_SIZE;
-    const CW   = GRID_COLS * S + O;
-    const CH   = GRID_ROWS * S + O;
+    const CW   = GRID_COLS * S + this.#O;
+    const CH   = GRID_ROWS * S + this.#O;
     const cpm  = 1 / CELL_METERS;           // cells per metre
     const totW = GRID_COLS * CELL_METERS;   // total metres horizontal
     const totH = GRID_ROWS * CELL_METERS;   // total metres vertical
 
     // Ruler backgrounds
     ctx.fillStyle = '#1a1d24';
-    ctx.fillRect(0, 0, CW, O);   // top strip
+    ctx.fillRect(0, 0, CW, this.#O);   // top strip
     ctx.fillRect(0, 0, O, CH);   // left strip
 
     // Corner square
     ctx.fillStyle = '#16191f';
-    ctx.fillRect(0, 0, O, O);
+    ctx.fillRect(0, 0, O, this.#O);
 
     // Unit label in corner
     ctx.font = '7px system-ui, sans-serif';
@@ -79,8 +85,8 @@ export class Renderer {
     ctx.strokeStyle = '#2e323a';
     ctx.lineWidth   = 1;
     ctx.beginPath();
-    ctx.moveTo(O, 0); ctx.lineTo(O, CH);
-    ctx.moveTo(0, O); ctx.lineTo(CW, O);
+    ctx.moveTo(this.#O,0); ctx.lineTo(this.#O,CH);
+    ctx.moveTo(0, this.#O); ctx.lineTo(CW, this.#O);
     ctx.stroke();
 
     // ─ Horizontal ruler ───────────────────────────────────────────────────
@@ -92,7 +98,7 @@ export class Renderer {
       ctx.strokeStyle = isMajor ? '#6b7280' : '#3d4350';
       ctx.lineWidth   = 0.5;
       ctx.beginPath();
-      ctx.moveTo(x, O);
+      ctx.moveTo(x, this.#O);
       ctx.lineTo(x, O - (isMajor ? 7 : 4));
       ctx.stroke();
       if (isMajor) {
@@ -109,7 +115,7 @@ export class Renderer {
       ctx.strokeStyle = isMajor ? '#6b7280' : '#3d4350';
       ctx.lineWidth   = 0.5;
       ctx.beginPath();
-      ctx.moveTo(O, y);
+      ctx.moveTo(this.#O,y);
       ctx.lineTo(O - (isMajor ? 7 : 4), y);
       ctx.stroke();
       if (isMajor) {
@@ -135,8 +141,8 @@ export class Renderer {
     for (let r = 0; r < GRID_ROWS; r++) {
       for (let c = 0; c < GRID_COLS; c++) {
         const type = grid[r][c];
-        const x    = c * S + O;
-        const y    = r * S + O;
+        const x    = c * S + this.#O;
+        const y    = r * S + this.#O;
         if (type === CELL.EXIT) {
           this.#drawExitCell(ctx, r, c, x, y, S);
         } else {
@@ -200,12 +206,12 @@ export class Renderer {
     ctx.strokeStyle = 'rgba(0,0,0,0.08)';
     ctx.lineWidth   = 0.5;
     for (let c = 0; c <= GRID_COLS; c++) {
-      const x = c * S + O;
-      ctx.beginPath(); ctx.moveTo(x, O); ctx.lineTo(x, GRID_ROWS * S + O); ctx.stroke();
+      const x = c * S + this.#O;
+      ctx.beginPath(); ctx.moveTo(x, this.#O); ctx.lineTo(x, GRID_ROWS * S + this.#O); ctx.stroke();
     }
     for (let r = 0; r <= GRID_ROWS; r++) {
-      const y = r * S + O;
-      ctx.beginPath(); ctx.moveTo(O, y); ctx.lineTo(GRID_COLS * S + O, y); ctx.stroke();
+      const y = r * S + this.#O;
+      ctx.beginPath(); ctx.moveTo(this.#O,y); ctx.lineTo(GRID_COLS * S + this.#O, y); ctx.stroke();
     }
   }
 
@@ -283,7 +289,7 @@ export class Renderer {
           const intensity = Math.min(1, (0.4 - avgSpeed) / 0.4);
           ctx.strokeStyle = `rgba(200,10,10,${(0.4 + intensity * 0.55).toFixed(2)})`;
           ctx.lineWidth   = 1.5;
-          ctx.strokeRect(c * S + O + 0.75, r * S + O + 0.75, S - 1.5, S - 1.5);
+          ctx.strokeRect(c * S + this.#O + 0.75, r * S + this.#O + 0.75, S - 1.5, S - 1.5);
         }
       }
     }
@@ -306,13 +312,13 @@ export class Renderer {
           const hue = Math.round(55 * (1 - t));   // 55=yellow at t=0, 0=red at t=1
           const alpha = (0.22 + t * 0.68).toFixed(2);
           ctx.fillStyle = `hsla(${hue},100%,48%,${alpha})`;
-          ctx.fillRect(c * S + O, r * S + O, S, S);
+          ctx.fillRect(c * S + this.#O, r * S + this.#O, S, S);
           // Choke-point borders drawn separately in #drawChokePoints (speed-based, not density-based)
         } else {
           const t = d / max;
           const g = Math.round(180 - t * 160);
           ctx.fillStyle = `rgba(255,${g},0,${(t * 0.35).toFixed(2)})`;
-          ctx.fillRect(c * S + O, r * S + O, S, S);
+          ctx.fillRect(c * S + this.#O, r * S + this.#O, S, S);
         }
       }
     }
@@ -344,8 +350,8 @@ export class Renderer {
     const AR  = S * 0.4;  // visual radius matches physics AGENT_RADIUS (0.4 cells)
     ctx.save();
     for (const ag of AppState.agents) {
-      const x     = ag.x * S + S / 2 + O;
-      const y     = ag.y * S + S / 2 + O;
+      const x     = ag.x * S + S / 2 + this.#O;
+      const y     = ag.y * S + S / 2 + this.#O;
       const speed = Math.hypot(ag.vx, ag.vy);
       const color = this.#speedColor(speed);
 
@@ -390,8 +396,8 @@ export class Renderer {
     if (!h) return;
     const ctx = this.#ctx;
     const S   = CELL_SIZE;
-    const x   = h.col * S + O;
-    const y   = h.row * S + O;
+    const x   = h.col * S + this.#O;
+    const y   = h.row * S + this.#O;
     ctx.save();
     if (AppState.activeTool === 'eraser') {
       ctx.fillStyle = 'rgba(255,255,255,0.07)';
@@ -417,8 +423,8 @@ export class Renderer {
     }
     const ctx = this.#ctx;
     const S   = CELL_SIZE;
-    const cx  = (GRID_COLS * S + O) / 2;
-    const cy  = (GRID_ROWS * S + O) / 2;
+    const cx  = (GRID_COLS * S + this.#O) / 2;
+    const cy  = (GRID_ROWS * S + this.#O) / 2;
     const bw  = 240;
     const bh  = 68;
 
@@ -448,6 +454,7 @@ export class Renderer {
   // ── Completion banner (non-blocking) ──────────────────────────────────────
 
   #drawCompletionBanner() {
+    const O   = this.#O;
     const ctx  = this.#ctx;
     const CW   = GRID_COLS * CELL_SIZE + O;
     const cx   = CW / 2;
