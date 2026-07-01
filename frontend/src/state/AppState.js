@@ -14,20 +14,9 @@ export const AppState = {
   agentCount: 50,
   speed: 1,
   stats: { elapsed: 0, remaining: 0, evacuated: 0 },
-  totalAgents: 0,
-  completionTime: null,
-  hoverCell: null,
-
-  // Scenario
-  scenarioGroups: null,
-  scenarioMeta: null,
-  scenarioDescription: '',
-
-  // DXF
-  dxfMeta: null,
-
-  // Undo stack (array of grid snapshots, newest last)
-  _undoStack: [],
+  totalAgents: 0,       // set when grid is submitted
+  completionTime: null, // set (seconds) when all agents evacuate
+  hoverCell: null,      // { row, col, cellType } or null — set by GridEditor for paint preview
 
   setCell(row, col, type) {
     if (row < 0 || row >= GRID_ROWS || col < 0 || col >= GRID_COLS) return;

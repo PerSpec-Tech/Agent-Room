@@ -1,76 +1,27 @@
-# Agent-Room — UI Design v2
+# Agent-Room — UI Design Proposal
 
-Complete redesign replacing the fixed sidebar layout with a staged, full-canvas experience across four distinct views.
+## 1. Current State Assessment
 
----
+### What works
+- Dark theme is appropriate for the tool type
+- Three-column layout (sidebar / canvas / history) gives clear zones
+- Stats panel in header keeps key numbers always visible
+- Ruler on canvas adds professional credibility
+- History panel concept is strong
 
-## 1. Design Philosophy
-
-**The canvas is the product.** Everything else is scaffolding. The new layout removes the permanent sidebar — tools, controls, and panels surface only for the active stage and hide when not needed. At any point in the workflow, the canvas occupies 70–100% of the viewport.
-
-**Progressive reveal.** The user sees exactly what they need for the current step. Draw mode shows only drawing tools. Scenario mode shows only the AI panel. Simulation mode shows only playback controls. Nothing competes for attention.
-
-**Spatial continuity.** The canvas never disappears or jumps. Between stages it either scales, dims, or stays in place — the user always knows where the floor plan is. View transitions slide horizontally: each stage enters from the right and exits to the left.
-
-**One dominant action per stage.** Each view has exactly one primary CTA:
-- Landing → **Begin Designing**
-- Draw → **Continue →**
-- Scenario → **Run Simulation →**
-- Simulate → **▶ Play / ⏸ Pause**
-
----
-
-## 2. Colour System
-
-### Token definitions
-
-```css
-:root {
-  /* ── Depth layers (darkest to lightest surface) ── */
-  --bg:           #04060d;   /* true background, near-black with blue cast */
-  --surface-0:    #070d1c;   /* canvas background, landing hero */
-  --surface-1:    #0b1425;   /* panels, cards */
-  --surface-2:    #101d34;   /* elevated: hover states, active pills */
-  --surface-3:    #162540;   /* top of stack: tooltips, modals */
-
-  /* ── Borders ── */
-  --border-dim:   #131e30;   /* hairline separators */
-  --border:       #1a2d48;   /* standard borders */
-  --border-hi:    #2a4570;   /* focused/hover borders */
-
-  /* ── Text ── */
-  --text:         #dce8ff;   /* primary — slightly blue-tinted white */
-  --text-2:       #7a98c4;   /* secondary / labels */
-  --text-3:       #3a5880;   /* tertiary / placeholders */
-
-  /* ── Accent — electric blue (primary actions) ── */
-  --accent:       #3b7eff;
-  --accent-dim:   rgba(59, 127, 255, 0.15);
-  --accent-glow:  rgba(59, 127, 255, 0.35);
-
-  /* ── Amber — AI / scenario features ── */
-  --amber:        #f59e0b;
-  --amber-dim:    rgba(245, 158, 11, 0.15);
-  --amber-glow:   rgba(245, 158, 11, 0.30);
-
-  /* ── Semantic ── */
-  --emerald:      #10d47e;   /* success, exits, completion */
-  --emerald-dim:  rgba(16, 212, 126, 0.15);
-  --rose:         #f43f5e;   /* danger, high panic */
-  --rose-dim:     rgba(244, 63, 94, 0.15);
-  --gold:         #eab308;   /* "done" state — distinct from running-emerald */
-}
-```
-
-### Colour rationale
-
-| Choice | Reason |
-|--------|--------|
-| Near-black with blue cast (`#04060d`) | Feels like a darkened monitor or blueprint light-table; warmer than pure black |
-| Electric blue `#3b7eff` | Brighter than current `#3b82f6`; pops against the deep surface |
-| Amber for AI features | Creates a clear visual language: blue = user action, amber = AI |
-| Emerald `#10d47e` | Evacuated / done / success; vivid against dark; distinct from blue |
-| No pure greys | Every neutral has a blue tint; maintains palette cohesion |
+### What's lacking
+| Area | Problem |
+|------|---------|
+| **Visual hierarchy** | Everything has similar visual weight — nothing screams "primary action" |
+| **Workflow clarity** | Users don't know the 3-step flow (Draw → Submit → Play) until they stumble through it |
+| **Tool toolbar** | Coloured square + text label is weak; no real icons, no tactile active state |
+| **Play controls** | Three equal-weight tiny buttons for the most-used action in the app |
+| **Simulation status** | A text word ("running") hidden at the right of the header — no ambient feedback |
+| **Stats** | Numbers are there but lifeless; no sense of motion or urgency |
+| **Empty state** | Blank grid with no hints about what to do |
+| **Animations** | Zero transitions or motion; everything is instant and flat |
+| **Typography** | No clear type scale; labels and values blend together |
+| **Speed control** | A range slider for 6 discrete speed presets is imprecise |
 
 ---
 

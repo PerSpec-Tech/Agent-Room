@@ -1,4 +1,5 @@
 import { GRID_ROWS } from '../config.js';
+import { GROUP_COLORS } from './ControlPanel.js';
 
 // Thumbnail colors must match CELL_COLOR in config.js
 const THUMB_COLOR = {
@@ -81,11 +82,13 @@ export class HistoryPanel {
     const now   = new Date();
     const ts    = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     this.#entries.unshift({
-      id:    _nextId++,
-      name:  name.trim() || `Layout ${_nextId}`,
-      cells: this.#pendingSave.cells,
+      id:             _nextId++,
+      name:           name.trim() || `Layout ${_nextId}`,
+      cells:          this.#pendingSave.cells,
       thumb,
       ts,
+      scenarioMeta:   this.#pendingSave.scenarioMeta,
+      scenarioGroups: this.#pendingSave.scenarioGroups,
     });
     this.#pendingSave = null;
     this.#render();
@@ -136,6 +139,8 @@ export class HistoryPanel {
       html += `
         <div class="history-card${simClass}" data-id="${entry.id}" title="Click to restore">
           <img class="history-thumb" src="${entry.thumb}" draggable="false" alt="" />
+          ${groupBar}
+          ${scenarioLine}
           <div class="history-card-footer">
             ${entry.isSim ? '<span class="sim-badge">SIM</span>' : ''}
             <span class="history-card-name">${this.#esc(entry.name)}</span>

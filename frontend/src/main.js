@@ -5,12 +5,8 @@ import { Toolbar }     from './ui/Toolbar.js';
 import { ControlPanel } from './ui/ControlPanel.js';
 import { StatsPanel }  from './ui/StatsPanel.js';
 import { HistoryPanel } from './ui/HistoryPanel.js';
-import { SimSocket }   from './network/SimSocket.js';
-import { initLandingAnim } from './ui/LandingAnim.js';
-import {
-  initCellSize,
-  GRID_COLS, GRID_ROWS, CELL_SIZE, CELL, CELL_COLOR,
-} from './config.js';
+import { SimSocket } from './network/SimSocket.js';
+import { initCellSize, GRID_COLS, GRID_ROWS, CELL_SIZE, CELL, CELL_COLOR } from './config.js';
 
 // ── Boot sequence ─────────────────────────────────────────────────────────────
 initCellSize();
@@ -19,82 +15,11 @@ AppState.clearGrid();
 // ── Core objects ──────────────────────────────────────────────────────────────
 const canvas    = document.getElementById('sim-canvas');
 const canvasArea = document.getElementById('canvas-area');
-const renderer  = new Renderer(canvas);
-const stats     = new StatsPanel(document.getElementById('header-stats'));
-const socket    = new SimSocket(onFrame);
-const historyPanel = new HistoryPanel(
-  document.getElementById('history-panel'),
-  (cells) => restoreLayout(cells),
-);
-let editor;   // created lazily on first draw stage entry
-let toolbar;  // Toolbar pill — created on first draw stage entry
-let controls; // ControlPanel — created on first scenario entry
+const renderer = new Renderer(canvas);
+const stats    = new StatsPanel(document.getElementById('stats-panel'));
 
-// ── Stage management ──────────────────────────────────────────────────────────
-const STAGES = ['landing', 'draw', 'scenario', 'simulate'];
-let currentStage = 'landing';
-
-function setStage(stage) {
-  currentStage = stage;
-  document.body.dataset.stage = stage;
-  updateCrumb();
-  updateCanvasGlow();
-
-  if (stage === 'draw') {
-    enterDraw();
-  } else if (stage === 'scenario') {
-    enterScenario();
-  } else if (stage === 'simulate') {
-    enterSimulate();
-  }
-}
-
-// ── Breadcrumb ────────────────────────────────────────────────────────────────
-const CRUMB_STEPS = [
-  { key: 'draw',     label: 'Draw' },
-  { key: 'scenario', label: 'Scenario' },
-  { key: 'simulate', label: 'Simulate' },
-];
-
-function updateCrumb() {
-  const nav = document.getElementById('stage-crumb');
-  if (!nav) return;
-  const submitted = AppState.totalAgents > 0;
-  const simActive = ['running', 'paused', 'done'].includes(AppState.simStatus);
-
-  const stateOf = (key) => {
-    if (key === 'draw')     return submitted ? 'done' : (currentStage === 'draw'     ? 'active' : '');
-    if (key === 'scenario') return simActive  ? 'done' : (currentStage === 'scenario' ? 'active' : '');
-    if (key === 'simulate') return simActive  ? 'active' : '';
-    return '';
-  };
-
-  nav.innerHTML = CRUMB_STEPS.map((s, i) => {
-    const state = stateOf(s.key);
-    const num   = state === 'done' ? '✓' : i + 1;
-    return `
-      ${i > 0 ? '<span class="crumb-arrow">→</span>' : ''}
-      <span class="crumb-step ${state}">
-        <span class="crumb-num">${num}</span>
-        ${s.label}
-      </span>`;
-  }).join('');
-}
-
-// ── Toast ─────────────────────────────────────────────────────────────────────
-let toastTimer;
-function showToast(msg, duration = 2500) {
-  let el = document.getElementById('toast');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'toast';
-    document.body.appendChild(el);
-  }
-  el.textContent = msg;
-  el.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), duration);
-}
+// Declare controls early so redraw() can reference it safely (WS may fire before assignment)
+let controls;
 
 // ── Redraw ────────────────────────────────────────────────────────────────────
 function redraw() {
@@ -102,9 +27,7 @@ function redraw() {
   stats.render();
   updateCrumb();
   updateCanvasGlow();
-  updateContinueBtn();
-  updateEmptyState();
-  controls?.updateSimState?.();
+  updateWorkflow();
 }
 
 // ── Canvas glow ───────────────────────────────────────────────────────────────
@@ -304,101 +227,32 @@ document.getElementById('btn-back-draw').addEventListener('click', () => {
   setStage('draw');
 });
 
-// PNG export
-document.getElementById('btn-png').addEventListener('click', () => {
-  renderer.exportPNG('simulation.png');
-});
-
-// SVG export
-document.getElementById('btn-svg').addEventListener('click', () => {
-  downloadBlob(buildSVG(), 'simulation.svg', 'image/svg+xml');
-});
-
-// ── Speed pills ───────────────────────────────────────────────
-const SPEED_PRESETS = [
-  { label: '¼×', value: 0.25 },
-  { label: '½×', value: 0.5  },
-  { label: '1×', value: 1    },
-  { label: '2×', value: 2    },
-  { label: '4×', value: 4    },
-];
-
-function renderSpeedPills() {
-  const container = document.getElementById('speed-pills');
-  if (!container) return;
-  container.innerHTML = SPEED_PRESETS.map(p =>
-    `<button class="speed-pill${AppState.speed === p.value ? ' active' : ''}" data-speed="${p.value}">${p.label}</button>`
-  ).join('');
-  container.querySelectorAll('.speed-pill').forEach(btn => {
-    btn.addEventListener('click', () => {
-      container.querySelectorAll('.speed-pill').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      AppState.speed = parseFloat(btn.dataset.speed);
-      post('/api/sim/speed', { value: AppState.speed }).catch(() => {});
-    });
-  });
-}
-
-// ── WebSocket frame handler ───────────────────────────────────
-let _completeFired = false;
-
-function onFrame() {
-  redraw();
-  updatePlayBtn();
-  if (AppState.simStatus === 'done' && !_completeFired) {
-    _completeFired = true;
-    onSimComplete();
-  }
-}
-
-function onSimComplete() {
-  // Flash the elapsed time stat
-  document.querySelectorAll('.stat-value').forEach(el => {
-    el.classList.remove('pop');
-    void el.offsetWidth; // reflow
-    el.classList.add('pop');
-  });
-  // Auto-save sim card to history
-  autoSaveSimCard();
-}
-
-function autoSaveSimCard() {
-  const meta = AppState.scenarioMeta;
-  const name = meta
-    ? `${meta.context ?? ''} ${meta.event ?? ''}`.trim() || 'Run'
-    : 'Run';
-  const label = `${name} · ${AppState.totalAgents} agents`;
-  const thumb = renderer.getHeatmapThumbnail?.() ?? null;
-  historyPanel.addSimCard(label, AppState.grid.map(r => [...r]), thumb);
-}
-
-function restoreLayout(cells) {
-  renderer.clearHeatmapData();
-  resetLocalState();
-  AppState.clearGrid();
-  for (let r = 0; r < GRID_ROWS && r < cells.length; r++) {
-    for (let c = 0; c < GRID_COLS && c < (cells[r]?.length ?? 0); c++) {
-      AppState.grid[r][c] = cells[r][c] ?? CELL.EMPTY;
+// ── History panel (right column) ──────────────────────────────────────────────
+const historyPanel = new HistoryPanel(
+  document.getElementById('history-panel'),
+  (cells) => {
+    renderer.clearHeatmapData();
+    resetLocalState();
+    AppState.clearGrid();
+    for (let r = 0; r < GRID_ROWS && r < cells.length; r++) {
+      for (let c = 0; c < GRID_COLS && c < (cells[r]?.length ?? 0); c++) {
+        AppState.grid[r][c] = cells[r][c] ?? CELL.EMPTY;
+      }
     }
-  }
-  redraw();
-}
+    redraw();
+  },
+);
 
-// ══════════════════════════════════════════════════════════════
-//  KEYBOARD SHORTCUTS
-// ══════════════════════════════════════════════════════════════
-document.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-  if (currentStage !== 'simulate') return;
-
-  if (e.code === 'Space') {
-    e.preventDefault();
-    document.getElementById('btn-playpause')?.click();
-  }
-  if (e.key === 'r' || e.key === 'R') {
-    document.getElementById('btn-reset')?.click();
-  }
+document.getElementById('history-panel').addEventListener('history:save-request', () => {
+  historyPanel.beginSave(AppState.grid);
 });
+
+// ── WebSocket ─────────────────────────────────────────────────────────────────
+const socket = new SimSocket(redraw);
+socket.connect();
+
+// ── Toolbar ───────────────────────────────────────────────────────────────────
+new Toolbar(document.getElementById('toolbar'), () => {});
 
 // ══════════════════════════════════════════════════════════════
 //  HELPERS
@@ -424,7 +278,6 @@ function resetLocalState() {
   AppState.agents         = [];
   AppState.completionTime = null;
   AppState.stats          = { elapsed: 0, remaining: 0, evacuated: 0 };
-  _completeFired          = false;
 }
 
 function buildSVG() {
@@ -467,9 +320,99 @@ function downloadBlob(content, filename, mimeType) {
   URL.revokeObjectURL(url);
 }
 
-// ══════════════════════════════════════════════════════════════
-//  RESPONSIVE RESIZE
-// ══════════════════════════════════════════════════════════════
+// ── Control panel ─────────────────────────────────────────────────────────────
+controls = new ControlPanel(document.getElementById('controls'), {
+  async onPlay() {
+    try {
+      await post('/api/sim/start');
+      AppState.simStatus = 'running';
+      redraw();
+    } catch (_) {}
+  },
+
+  async onPause() {
+    try {
+      await post('/api/sim/pause');
+      AppState.simStatus = 'paused';
+      redraw();
+    } catch (_) {}
+  },
+
+  async onReset() {
+    try {
+      await post('/api/sim/reset');
+      renderer.clearHeatmapData();
+      resetLocalState();
+      redraw();
+    } catch (_) {}
+  },
+
+  async onReplay() {
+    try {
+      await post('/api/sim/reset');
+      renderer.clearHeatmapData();
+      resetLocalState();
+      redraw();
+      await post('/api/sim/start');
+      AppState.simStatus = 'running';
+      redraw();
+    } catch (_) {}
+  },
+
+  onClear() {
+    renderer.clearHeatmapData();
+    AppState.clearGrid();
+    redraw();
+  },
+
+  async onSubmit() {
+    try {
+      renderer.clearHeatmapData();
+      const data = await post('/api/grid', AppState.toJSON());
+      AppState.totalAgents  = data.agents;
+      AppState.simStatus    = 'idle';
+      AppState.completionTime = null;
+      AppState.agents = data.snapshot?.agents ?? [];
+      AppState.stats  = {
+        elapsed:   data.snapshot?.elapsed   ?? 0,
+        remaining: data.snapshot?.remaining ?? 0,
+        evacuated: data.snapshot?.evacuated ?? 0,
+      };
+      redraw();
+    } catch (_) {}
+  },
+
+  onSpeedChange(value) {
+    post('/api/sim/speed', { value }).catch(() => {});
+  },
+
+  onDownloadPNG() {
+    renderer.exportPNG('simulation.png');
+  },
+
+  onDownloadSVG() {
+    downloadBlob(buildSVG(), 'simulation.svg', 'image/svg+xml');
+  },
+});
+
+controls.attachSpaceKey(() => {
+  if (AppState.simStatus === 'running') {
+    post('/api/sim/pause').then(() => {
+      AppState.simStatus = 'paused';
+      redraw();
+    }).catch(() => {});
+  } else {
+    post('/api/sim/start').then(() => {
+      AppState.simStatus = 'running';
+      redraw();
+    }).catch(() => {});
+  }
+});
+
+// ── Grid editor ───────────────────────────────────────────────────────────────
+new GridEditor(canvas, redraw);
+
+// ── Responsive resize ─────────────────────────────────────────────────────────
 window.addEventListener('resize', () => {
   initCellSize();
   renderer.resize();

@@ -8,6 +8,14 @@ const SCENARIO_PRESETS = [
   { label: '🎉 Nightclub', desc: 'Nightclub fire, 200 patrons, high panic' },
 ];
 
+const SCENARIO_PRESETS = [
+  { label: '🔥 Office',    desc: 'Office building, fire alarm, 50 employees' },
+  { label: '🏥 Hospital',  desc: 'Hospital, earthquake, 120 staff and patients' },
+  { label: '🎉 Nightclub', desc: 'Nightclub fire, 200 patrons, high panic' },
+];
+
+export const GROUP_COLORS = ['#3b82f6', '#f59e0b', '#10b981', '#f43f5e'];
+
 export class ControlPanel {
   #container;
   #cb;
@@ -26,13 +34,24 @@ export class ControlPanel {
     const hasScenario = AppState.scenarioGroups?.length > 0;
 
     this.#container.innerHTML = `
-      <div class="ai-label">
-        <span class="ai-spark">✦</span> Scenario AI
-      </div>
+      <p class="sidebar-label">Scenario</p>
+      <label class="ctrl-label">
+        <span>Agents</span>
+        <input id="agent-count" type="number" min="1" max="500" value="${AppState.agentCount}" />
+      </label>
+      <button id="btn-submit" class="ctrl-btn submit-btn">Submit Scenario</button>
 
-      <div class="preset-chips">
-        ${SCENARIO_PRESETS.map(p =>
-          `<button class="preset-chip" data-desc="${this.#esc(p.desc)}">${p.label}</button>`
+      <hr class="ctrl-divider" />
+      <p class="sidebar-label">Simulation</p>
+      <button id="btn-playpause" class="play-btn" data-state="idle">&#9654;&#160; Play</button>
+      <div class="btn-row" style="margin-top:6px">
+        <button id="btn-reset" class="ctrl-btn" title="Reset (R)">&#8635; Reset</button>
+        <button id="btn-clear" class="ctrl-btn" title="Clear canvas">&#10005; Clear</button>
+      </div>
+      <div class="ctrl-label speed-label">Speed</div>
+      <div class="speed-pills">
+        ${SPEED_PRESETS.map(p =>
+          `<button class="speed-pill${AppState.speed === p.value ? ' active' : ''}" data-speed="${p.value}">${p.label}</button>`
         ).join('')}
       </div>
 
@@ -108,69 +127,56 @@ export class ControlPanel {
       </div>
     `;
 
-    const inp = card.querySelector('#agent-count');
-    card.querySelector('#btn-agent-dec').addEventListener('click', () => {
-      AppState.agentCount = Math.max(1, AppState.agentCount - 5);
-      if (inp) inp.value = AppState.agentCount;
+    document.getElementById('btn-playpause').addEventListener('click', () => {
+      const s = AppState.simStatus;
+      if (s === 'running')     this.#cb.onPause?.();
+      else if (s === 'done')   this.#cb.onReplay?.();
+      else                     this.#cb.onPlay?.();
     });
-    card.querySelector('#btn-agent-inc').addEventListener('click', () => {
-      AppState.agentCount = Math.min(500, AppState.agentCount + 5);
-      if (inp) inp.value = AppState.agentCount;
-    });
-    inp?.addEventListener('change', (e) => {
-      AppState.agentCount = Math.max(1, Math.min(500, parseInt(e.target.value, 10) || 50));
-      inp.value = AppState.agentCount;
-    });
-    card.querySelector('#btn-clear-scenario').addEventListener('click', () => {
-      AppState.scenarioGroups = null;
-      AppState.scenarioMeta   = null;
-      AppState.scenarioDescription = '';
-      this.#render();
-    });
-    card.querySelector('#btn-submit').addEventListener('click', () => this.#cb.onSubmit?.());
-  }
 
-  // ── Events ──────────────────────────────────────────────────────────────────
+    document.getElementById('btn-reset').addEventListener('click',  () => this.#cb.onReset?.());
+    document.getElementById('btn-submit').addEventListener('click', () => this.#cb.onSubmit?.());
+    document.getElementById('btn-clear').addEventListener('click',  () => this.#cb.onClear?.());
+    document.getElementById('btn-png').addEventListener('click',    () => this.#cb.onDownloadPNG?.());
+    document.getElementById('btn-svg').addEventListener('click',    () => this.#cb.onDownloadSVG?.());
 
-  #attachEvents() {
-    // Scenario textarea + presets
-    this.#container.querySelector('#scenario-desc')?.addEventListener('input', (e) => {
-      AppState.scenarioDescription = e.target.value;
-    });
-    this.#container.querySelectorAll('.preset-chip').forEach(chip => {
-      chip.addEventListener('click', async () => {
-        const desc = chip.dataset.desc;
-        AppState.scenarioDescription = desc;
-        const ta = this.#container.querySelector('#scenario-desc');
-        if (ta) ta.value = desc;
-        await this.#analyse(desc);
+    this.#container.querySelectorAll('.speed-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        this.#container.querySelectorAll('.speed-pill').forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        AppState.speed = parseFloat(pill.dataset.speed);
+        this.#cb.onSpeedChange?.(AppState.speed);
       });
     });
-    this.#container.querySelector('#btn-analyse')?.addEventListener('click', async () => {
-      const desc = (AppState.scenarioDescription ?? '').trim();
-      if (desc) await this.#analyse(desc);
-    });
 
-    // Manual path
-    this.#container.querySelector('#btn-submit')?.addEventListener('click', () => this.#cb.onSubmit?.());
-    this.#container.querySelector('#agent-count')?.addEventListener('change', (e) => {
-      AppState.agentCount = Math.max(1, Math.min(500, parseInt(e.target.value, 10) || 50));
+    document.getElementById('agent-count').addEventListener('change', (e) => {
+      AppState.agentCount = Math.max(1, parseInt(e.target.value, 10) || 50);
+      this.#cb.onAgentCountChange?.(AppState.agentCount);
     });
   }
 
-  async #analyse(desc) {
-    const btn = this.#container.querySelector('#btn-analyse');
-    if (btn) { btn.disabled = true; btn.textContent = 'Analysing…'; }
-    try { await this.#cb.onAnalyse?.(desc); }
-    finally { if (btn) { btn.disabled = false; btn.textContent = '✦ Analyse'; } }
+  /** Sync Play/Pause/Replay button label and style with current sim state. Call from redraw(). */
+  updateSimState() {
+    const btn = this.#container.querySelector('#btn-playpause');
+    if (!btn) return;
+    const status = AppState.simStatus;
+    const LABELS = {
+      idle:    '&#9654;&#160; Play',
+      paused:  '&#9654;&#160; Resume',
+      running: '&#9646;&#9646;&#160; Pause',
+      done:    '&#8635;&#160; Replay',
+    };
+    btn.innerHTML = LABELS[status] ?? LABELS.idle;
+    btn.className = `play-btn${status !== 'idle' ? ' ' + status : ''}`;
   }
 
-  // ── Public ───────────────────────────────────────────────────────────────────
-
-  updateScenario() { this.#render(); }
-  updateSimState() { /* sim controls live in bottom bar, not here */ }
-
-  attachSpaceKey() { /* no-op — keyboard handling in main.js */ }
+  attachSpaceKey(onToggle) {
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.code === 'Space') { e.preventDefault(); onToggle(); }
+      if (e.key === 'r' || e.key === 'R') this.#cb.onReset?.();
+    });
+  }
 
   #esc(str) {
     return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
