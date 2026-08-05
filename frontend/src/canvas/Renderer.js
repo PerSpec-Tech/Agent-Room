@@ -1,5 +1,6 @@
 import { GRID_COLS, GRID_ROWS, CELL_SIZE, CELL_COLOR, CELL, RULER_SIZE, CELL_METERS } from '../config.js';
 import { AppState } from '../state/AppState.js';
+import { GROUP_COLORS } from '../ui/ControlPanel.js';
 
 export class Renderer {
   #canvas;
@@ -345,26 +346,30 @@ export class Renderer {
   // ── Agents ─────────────────────────────────────────────────────────────────
 
   #drawAgents() {
-    const ctx = this.#ctx;
-    const S   = CELL_SIZE;
-    const AR  = S * 0.4;  // visual radius matches physics AGENT_RADIUS (0.4 cells)
+    const ctx        = this.#ctx;
+    const S          = CELL_SIZE;
+    const AR         = S * 0.4;
+    const hasGroups  = AppState.scenarioGroups?.length > 0;
     ctx.save();
     for (const ag of AppState.agents) {
       const x     = ag.x * S + S / 2 + this.#O;
       const y     = ag.y * S + S / 2 + this.#O;
       const speed = Math.hypot(ag.vx, ag.vy);
-      const color = this.#speedColor(speed);
+      const fill  = this.#speedColor(speed);
+      const ring  = hasGroups
+        ? GROUP_COLORS[(ag.group ?? 0) % GROUP_COLORS.length]
+        : 'rgba(255,255,255,0.5)';
 
-      ctx.shadowColor = color;
+      ctx.shadowColor = fill;
       ctx.shadowBlur  = 5;
-      ctx.fillStyle   = color;
+      ctx.fillStyle   = fill;
       ctx.beginPath();
       ctx.arc(x, y, AR, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.lineWidth   = 1;
+      ctx.strokeStyle = ring;
+      ctx.lineWidth   = hasGroups ? 2 : 1;
       ctx.stroke();
 
       if (speed > 0.1) {

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from typing import List
+from typing import Any, Dict, List
 from state import state
 from simulation.grid import Grid
 from simulation.social_force import Simulation
@@ -13,6 +13,7 @@ class GridPayload(BaseModel):
     cols: int
     cells: List[List[int]]
     agentCount: int = 50
+    groups: List[Dict[str, Any]] = []
 
 
 class SpeedPayload(BaseModel):
@@ -27,7 +28,7 @@ async def submit_grid(payload: GridPayload):
 
     state.agent_count = payload.agentCount
     state.store_grid({"rows": payload.rows, "cols": payload.cols, "cells": payload.cells})
-    state.sim     = Simulation(grid, agent_count=payload.agentCount)
+    state.sim     = Simulation(grid, agent_count=payload.agentCount, groups=payload.groups)
     state.running = False
     snap = state.sim.snapshot()
     return {"status": "ok", "agents": len(state.sim.agents), "snapshot": snap}

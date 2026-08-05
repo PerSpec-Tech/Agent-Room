@@ -6,11 +6,12 @@ A browser-based pedestrian evacuation simulator. Sketch a room on a grid, descri
 
 ## What it does
 
-- **Draw** walls, exits, and obstacles on a grid canvas
+The app walks you through four stages — **Landing → Draw → Scenario → Simulate**:
+
+- **Draw** walls, exits, and obstacles on a grid canvas (or generate a room instantly with the Room Creator)
 - **Describe** the scenario in plain language — an LLM classifies occupants into behavioural groups (children, staff, mobility-impaired, panicking, etc.) with research-backed movement parameters
-- **Submit** the layout — backend computes flow fields and auto-spawns agents with per-group physics parameters
-- **Simulate** — agents evacuate in real time, driven by Helbing's Social Force Model; speed shown by fill colour, group identity by ring colour
-- **Analyse** — a persistent density heatmap highlights choke points (high density + low speed) after completion
+- **Simulate** — agents auto-spawn inside the enclosed room and evacuate in real time, driven by Helbing's Social Force Model; speed shown by fill colour, group identity by ring colour
+- **Analyse** — a persistent density heatmap highlights choke points (high density + low speed) after completion, and every run is auto-saved to a history panel
 
 ---
 
@@ -18,22 +19,22 @@ A browser-based pedestrian evacuation simulator. Sketch a room on a grid, descri
 
 | Feature | Details |
 |---------|---------|
+| Stage-based workflow | Landing → Draw → Scenario → Simulate, each with a dedicated layout |
 | Grid editor | Click/drag to paint walls, exits, obstacles; right-click to erase |
-| Scenario AI | Plain-language description → LLM classifies groups → research-backed SFM parameters; 3 preset chips for instant examples |
-| Agent stepper | `[−] [count] [+]` inside the scenario card; AI pre-fills the suggested count |
-| Per-group physics | Each agent carries individual `desired_speed`, `tau`, `radius` from 8 research profiles |
+| Room Creator | Press `R` — modal with width × height in metres, live preview, centres the room on the grid |
+| Straight-line drawing | Hold `Shift` while dragging — locks to the dominant axis, shows a live length tooltip |
+| Undo | `Ctrl+Z` — up to 25 steps, one undo unit per stroke |
+| Scenario AI | Plain-language description → LLM classifies groups → research-backed SFM parameters; preset chips (🔥 Office / 🏥 Hospital / 🎉 Nightclub) for instant examples |
+| Per-group physics | Each agent carries individual `desired_speed`, `tau`, `radius` from research profiles |
 | Dual agent encoding | Fill colour = speed (blue→red); ring colour = group identity |
 | Auto-spawn | Agents appear only inside the enclosed room — no manual placement |
 | Social Force Model | Vectorised NumPy physics: driving force + agent repulsion + bilinear wall repulsion |
 | Flow fields | Multi-source BFS from exits; O(1) direction lookup per agent per tick |
-| Density heatmap | Absolute normalisation — light-traffic runs stay light; choke points need both density and low speed |
 | Stuck fix | Flow-field kick after 20 low-speed ticks; prevents corner deadlocks |
-| Sim History | Completed runs auto-saved with heatmap thumbnail; click to restore full heatmap |
-| Saved Layouts | Manual named saves with grid minimap; click to restore layout |
+| Density heatmap | Live low-opacity overlay during the run; freezes into a high-contrast traffic-light scale with choke-point borders on completion |
+| History panel | Saved layouts and auto-saved SIM cards (with heatmap thumbnail) in one place |
 | Speed control | Sim Speed pills: ¼× ½× 1× 2× 4× |
-| Export | PNG and SVG (heatmap + choke borders included) |
-| Workflow indicator | 3-step header strip (Draw → Submit → Simulate) advances automatically |
-| Canvas glow | Blue pulse (running), amber (paused), green (done) |
+| Completion banner | Compact, non-blocking green bar on the canvas when a run finishes |
 
 ---
 
@@ -45,7 +46,7 @@ Two terminals required.
 # Terminal 1 — backend
 cd backend
 python -m venv venv
-venv\Scripts\activate          # Windows PowerShell
+venv\Scripts\activate          # Windows PowerShell: .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 uvicorn main:app --reload      # http://127.0.0.1:8000
 
@@ -67,16 +68,10 @@ LLM_MODEL=claude-haiku-4-5-20251001
 
 ## Usage
 
-1. Select a tool (`1`–`4`) or click a toolbar button
-2. Click/drag on the canvas to draw walls, place exits, add obstacles
-3. *(Optional)* In the **✦ Scenario AI** panel: click a preset chip or type a description, then click **✦ Analyse** — the LLM fills in the group table and agent count
-4. Adjust the agent count with the `[−] [count] [+]` stepper (or plain input if no scenario)
-5. Click **Submit** — agents appear immediately inside the room
-6. Click **▶ Play** (or `Space`) to start the simulation
-7. Press **↺ Reset** (`R`) to re-run the same layout, or **Clear** to wipe the canvas
-8. After completion, inspect the heatmap in the **Sim History** panel (right, lower half)
-9. Click **+ Save** to store the current layout in the **Saved Layouts** panel (right, upper half)
-10. Use **⬇ PNG** or **⬇ SVG** to export the canvas
+1. **Landing** — click **→ Begin Designing** to enter the editor
+2. **Draw** — select a tool (`1`–`4`) or click a toolbar pill button; click/drag to paint walls, exits, obstacles; press `R` to open the Room Creator, hold `Shift` while dragging for straight lines, `Ctrl+Z` to undo. At least one exit is required to continue
+3. **Scenario** — choose a preset chip or type a custom description, click **✦ Analyse** — the LLM fills in the group table and suggested agent count; adjust the count, then click **→ Run Simulation**
+4. **Simulate** — click **▶ Play** (or `Space`) to start; **⏸ Pause**, **↺ Reset** (`R`), or pick a speed pill; after completion the heatmap freezes and a SIM card is auto-saved to the history panel; **← Edit Plan** returns to Draw
 
 ### Key bindings
 
@@ -86,8 +81,10 @@ LLM_MODEL=claude-haiku-4-5-20251001
 | `2` | Exit tool |
 | `3` | Obstacle tool |
 | `4` | Eraser |
+| `R` | Room Creator (draw stage) / Reset simulation (simulate stage) |
+| `Shift` + drag | Straight-line paint (locks to dominant axis) |
+| `Ctrl+Z` | Undo last stroke (draw stage) |
 | `Space` | Play / Pause |
-| `R` | Reset simulation |
 | Right-click | Erase cell |
 
 ---
@@ -104,7 +101,7 @@ FastAPI (Python)
     ├── Grid model         grid.py
     ├── Flow field (BFS)   flow_field.py
     ├── Social Force Model social_force.py  (NumPy vectorised)
-    └── LLM classifier     scenario_parser.py  (Anthropic API)
+    └── LLM classifier     scenario.py       (Anthropic API)
 ```
 
 ### Simulation model
@@ -115,15 +112,13 @@ F_total = F_drive + Σ F_agent_repulsion + Σ F_wall_repulsion
 
 - **Driving** — `mass × (v_desired − v_actual) / τ`
 - **Agent repulsion** — `A_soc × exp((r_sum − dist) / B_soc)`
-- **Wall repulsion** — bilinear-interpolated EDT gradient; 0.5 offset converts cell-centre distance to physical boundary distance
+- **Wall repulsion** — bilinear-interpolated EDT gradient; agents are hard-clamped clear of walls after integration
 - **Integration** — Euler, dt = 0.05 s; velocity capped at 3.0 cells/s
 - **Exit detection** — agent removed within 1.2 cells of any exit centre
 
 ### LLM scenario engine
 
-`POST /api/scenario/parse` → LLM classifies description into 2–4 named profiles → backend resolves profile names to SFM parameters from `profiles.json`. The LLM never generates raw numeric values.
-
-Available profiles: General Adult, Fit Adult/Staff, Elderly/Cautious, Mobility Impaired, Child, Moderate Panic, High Panic, Trained Staff.
+`POST /api/scenario/parse` sends the description to Claude with a system prompt specifying the exact JSON schema, and returns `{ context, event, panic_level, interpretation, suggested_agents, suggested_speed, groups[] }`. Fractions are normalised server-side to sum to 1.0, and the frontend auto-fills the agent count and matching speed pill.
 
 ### REST API
 
@@ -134,8 +129,7 @@ Available profiles: General Adult, Fit Adult/Staff, Elderly/Cautious, Mobility I
 | POST | `/api/sim/pause` | Pause simulation |
 | POST | `/api/sim/reset` | Reset to initial agent positions |
 | POST | `/api/sim/speed` | Set speed multiplier `{value: 0.25–8}` |
-| POST | `/api/scenario/parse` | Parse plain-text description → resolved groups |
-| GET  | `/api/profiles` | Full profile database + scenario presets |
+| POST | `/api/scenario/parse` | Parse plain-text description → classified groups |
 | WS   | `/ws/sim` | Stream agent frames at ~30 fps |
 
 ---
@@ -152,9 +146,10 @@ Agent-Room/
 │   │   └── profiles.json       # Research-backed movement profiles + scenario presets
 │   ├── api/
 │   │   ├── routes.py           # REST endpoints
+│   │   ├── scenario.py         # LLM scenario parsing endpoint
 │   │   └── websocket.py        # WS broadcast loop (~30 fps)
 │   ├── llm/
-│   │   └── scenario_parser.py  # LLM classification → profile lookup → resolved groups
+│   │   └── scenario_parser.py  # Alternative profile-based parser (not active in current UI)
 │   ├── state.py                # SimState singleton
 │   ├── main.py                 # FastAPI app + CORS + lifespan
 │   └── requirements.txt
@@ -162,23 +157,23 @@ Agent-Room/
 ├── frontend/
 │   ├── src/
 │   │   ├── config.js               # Grid dimensions, cell types, colours
-│   │   ├── state/AppState.js       # Single source of truth
+│   │   ├── state/AppState.js       # Single source of truth: grid, tool, agents, groups, undo stack
 │   │   ├── canvas/
-│   │   │   ├── GridEditor.js       # Paint cells; hover preview
-│   │   │   └── Renderer.js         # Grid, heatmap, agents, overlays; heatmap save/restore
+│   │   │   ├── GridEditor.js       # Paint cells; straight-line + undo + stage guard
+│   │   │   └── Renderer.js         # Grid, heatmap, agents, overlays
 │   │   ├── ui/
-│   │   │   ├── Toolbar.js          # SVG-icon tool buttons
-│   │   │   ├── ControlPanel.js     # Scenario AI panel, simulation controls, export
+│   │   │   ├── LandingAnim.js      # Landing page dot animation
+│   │   │   ├── Toolbar.js          # Floating tool pill + room creator
+│   │   │   ├── ControlPanel.js     # Scenario AI panel
 │   │   │   ├── StatsPanel.js       # Live counters + status dot
-│   │   │   ├── HistoryPanel.js     # Saved Layouts (upper right panel)
-│   │   │   └── SimHistoryPanel.js  # Sim History (lower right panel)
+│   │   │   └── HistoryPanel.js     # Saved layouts + auto-saved SIM cards
 │   │   ├── network/SimSocket.js    # WebSocket client + auto-reconnect
-│   │   └── main.js                 # Bootstrap, keyboard shortcuts
-│   ├── index.html
-│   ├── vite.config.js          # Dev proxy /api /ws → backend
+│   │   └── main.js                 # Stage manager, keyboard shortcuts, event wiring
+│   ├── index.html               # Landing + app + room creator modal
+│   ├── vite.config.js           # Dev proxy /api /ws → backend
 │   └── package.json
 │
-├── .env.example                # Config template
+├── .env.example                 # Config template
 └── .gitignore
 ```
 

@@ -27,7 +27,10 @@ Thumbs.db
 *.swp
 *.swo
 
+# Claude Code (machine-specific config — never commit)
+.claude/
+
 # Internal docs (not for public repo)
-CLAUDE.md
-dev_plan.md
-ui_design.md
+*.md
+!README.md
+how-does-agent-room-work.md

@@ -28,12 +28,15 @@ _EMPTY_SNAP = {
 async def sim_loop() -> None:
     """Background task started at app startup. Steps the simulation and broadcasts."""
     frame = 0
+    _step_accum = 0.0   # fractional step accumulator — enables speeds like 0.25×
     while True:
         t_start = asyncio.get_event_loop().time()
 
         if state.running and state.sim and state.sim.agents:
-            # Number of physics steps this frame (speed multiplier)
-            n_steps = max(1, round(state.speed))
+            # Accumulate fractional steps so 0.25× runs 1 step every 4 frames, etc.
+            _step_accum += state.speed
+            n_steps = int(_step_accum)
+            _step_accum -= n_steps
             for _ in range(n_steps):
                 state.sim.step()
             done = not bool(state.sim.agents)

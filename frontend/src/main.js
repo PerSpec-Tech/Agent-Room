@@ -56,16 +56,20 @@ const CRUMB_STEPS = [
   { key: 'simulate', label: 'Simulate' },
 ];
 
+let _lastCrumbKey = '';
 function updateCrumb() {
   const nav = document.getElementById('stage-crumb');
   if (!nav) return;
   const submitted = AppState.totalAgents > 0;
   const simActive = ['running', 'paused', 'done'].includes(AppState.simStatus);
+  const key = `${currentStage}-${submitted}-${simActive}`;
+  if (key === _lastCrumbKey) return;
+  _lastCrumbKey = key;
 
-  const stateOf = (key) => {
-    if (key === 'draw')     return submitted ? 'done' : (currentStage === 'draw'     ? 'active' : '');
-    if (key === 'scenario') return simActive  ? 'done' : (currentStage === 'scenario' ? 'active' : '');
-    if (key === 'simulate') return simActive  ? 'active' : '';
+  const stateOf = (k) => {
+    if (k === 'draw')     return submitted ? 'done' : (currentStage === 'draw'     ? 'active' : '');
+    if (k === 'scenario') return simActive  ? 'done' : (currentStage === 'scenario' ? 'active' : '');
+    if (k === 'simulate') return simActive  ? 'active' : '';
     return '';
   };
 
@@ -108,9 +112,13 @@ function redraw() {
 }
 
 // ── Canvas glow ───────────────────────────────────────────────────────────────
+let _lastGlowKey = '';
 function updateCanvasGlow() {
-  canvasArea.classList.remove('sim-running', 'sim-paused', 'sim-done');
   const s = AppState.simStatus;
+  const key = `${currentStage}-${s}`;
+  if (key === _lastGlowKey) return;
+  _lastGlowKey = key;
+  canvasArea.classList.remove('sim-running', 'sim-paused', 'sim-done');
   if (s !== 'idle' && currentStage === 'simulate') {
     canvasArea.classList.add(`sim-${s}`);
   }
@@ -122,6 +130,7 @@ function hasAnyCell() {
 }
 
 function updateEmptyState() {
+  if (currentStage !== 'draw') return;
   const el = document.getElementById('empty-state');
   if (!el) return;
   el.classList.toggle('hidden', hasAnyCell());
@@ -133,6 +142,7 @@ function hasExit() {
 }
 
 function updateContinueBtn() {
+  if (currentStage !== 'draw') return;
   const btn = document.getElementById('btn-continue');
   if (!btn) return;
   const ok = hasExit();

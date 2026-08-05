@@ -51,19 +51,21 @@ class Agent:
     vr:  float = 0.0    # velocity row component
     vc:  float = 0.0    # velocity col component
     stuck_counter: int = 0   # consecutive ticks below STUCK_SPEED
+    group: int = 0      # scenario group index (for frontend colour ring)
 
     def to_dict(self) -> dict:
         return {
-            "id": self.id,
-            "x":  round(self.col, 3),
-            "y":  round(self.row, 3),
-            "vx": round(self.vc,  3),
-            "vy": round(self.vr,  3),
+            "id":    self.id,
+            "x":     round(self.col, 3),
+            "y":     round(self.row, 3),
+            "vx":    round(self.vc,  3),
+            "vy":    round(self.vr,  3),
+            "group": self.group,
         }
 
 
 class Simulation:
-    def __init__(self, grid: Grid, agent_count: int, speed_scale: float = 1.0):
+    def __init__(self, grid: Grid, agent_count: int, speed_scale: float = 1.0, groups: list = None):
         self.grid        = grid
         self.flow        = build_flow_field(grid)
         self.agents: list[Agent] = []
@@ -71,6 +73,7 @@ class Simulation:
         self.evacuated   = 0
         self.speed_scale = speed_scale
         self._next_id    = 0
+        self._groups     = groups or []
         self._wall_dist  = self._precompute_wall_dist()
         self._wall_grad  = self._precompute_wall_grad()
         self._exit_cells = grid.exit_cells()
@@ -181,9 +184,24 @@ class Simulation:
         if not candidates:
             return
 
+        # Build a shuffled group-id list so groups are spatially mixed.
+        groups = self._groups
+        if groups:
+            total_frac = sum(g.get('fraction', 0) for g in groups) or 1.0
+            remaining = count
+            group_ids: list[int] = []
+            for i, g in enumerate(groups[:-1]):
+                n = round(g.get('fraction', 0) / total_frac * count)
+                group_ids.extend([i] * n)
+                remaining -= n
+            group_ids.extend([len(groups) - 1] * max(0, remaining))
+            rng.shuffle(group_ids)
+        else:
+            group_ids = [0] * count
+
         idxs = rng.integers(0, len(candidates), size=count)
-        for idx in idxs:
-            r, c = candidates[idx]
+        for i, idx in enumerate(idxs):
+            r, c = candidates[int(idx)]
             dr, dc = 0.0, 0.0
             for _ in range(20):
                 tr = rng.uniform(-0.35, 0.35)
@@ -195,7 +213,7 @@ class Simulation:
                         and float(self._wall_dist[nr, nc]) >= AGENT_RADIUS):
                     dr, dc = tr, tc
                     break
-            self.agents.append(Agent(id=self._next_id, row=r + dr, col=c + dc))
+            self.agents.append(Agent(id=self._next_id, row=r + dr, col=c + dc, group=group_ids[i]))
             self._next_id += 1
 
     # ── Step ─────────────────────────────────────────────────────────────────
@@ -213,11 +231,11 @@ class Simulation:
 
         force = np.zeros((n, 2), dtype=np.float64)
 
-        # ── Driving force ────────────────────────────────────────────────────
-        for i, ag in enumerate(self.agents):
-            d = desired_direction(self.flow, ag.row, ag.col)   # (dy, dx)
-            v_des = d * V_DESIRED
-            force[i] += MASS * (v_des - vel[i]) / TAU
+        # ── Driving force (vectorised — one NumPy lookup for all agents) ───────
+        rows_i = np.clip(pos[:, 0].astype(np.int32), 0, self.grid.rows - 1)
+        cols_i = np.clip(pos[:, 1].astype(np.int32), 0, self.grid.cols - 1)
+        dirs = self.flow[rows_i, cols_i]      # (n,2) desired unit directions
+        force += MASS * (dirs * V_DESIRED - vel) / TAU
 
         # ── Agent–agent repulsion (vectorised pairwise) ──────────────────────
         if n > 1:
