@@ -21,7 +21,7 @@ from typing import Optional
 from .grid import Grid, EMPTY, EXIT
 from .flow_field import build_flow_field, desired_direction
 
-# ── Model constants (serve as defaults when no group profile is supplied) ─────
+# ── Model constants ──────────────────────────────────────────────────────────
 DT            = 0.05    # s  integration time step
 V_DESIRED     = 1.2     # cells/s  preferred walking speed
 TAU           = 0.5     # s   relaxation time (how fast agent accelerates)
@@ -51,26 +51,19 @@ class Agent:
     vr:  float = 0.0    # velocity row component
     vc:  float = 0.0    # velocity col component
     stuck_counter: int = 0   # consecutive ticks below STUCK_SPEED
-    # per-agent SFM parameters (set from group profile at spawn time)
-    desired_speed: float = V_DESIRED
-    tau:           float = TAU
-    radius:        float = AGENT_RADIUS
-    group_id:      str   = 'default'
 
     def to_dict(self) -> dict:
         return {
-            "id":       self.id,
-            "x":        round(self.col, 3),
-            "y":        round(self.row, 3),
-            "vx":       round(self.vc,  3),
-            "vy":       round(self.vr,  3),
-            "group_id": self.group_id,
+            "id": self.id,
+            "x":  round(self.col, 3),
+            "y":  round(self.row, 3),
+            "vx": round(self.vc,  3),
+            "vy": round(self.vr,  3),
         }
 
 
 class Simulation:
-    def __init__(self, grid: Grid, agent_count: int, speed_scale: float = 1.0,
-                 groups: list | None = None):
+    def __init__(self, grid: Grid, agent_count: int, speed_scale: float = 1.0):
         self.grid        = grid
         self.flow        = build_flow_field(grid)
         self.agents: list[Agent] = []
@@ -81,8 +74,6 @@ class Simulation:
         self._wall_dist  = self._precompute_wall_dist()
         self._wall_grad  = self._precompute_wall_grad()
         self._exit_cells = grid.exit_cells()
-        # groups: list of dicts with keys id, fraction, desired_speed, tau, radius, label
-        self._groups     = groups or []
         self._spawn_agents(agent_count)
 
     # ── Setup ────────────────────────────────────────────────────────────────
@@ -174,67 +165,38 @@ class Simulation:
 
         # Prefer explicit spawn zones; fall back to auto-detected enclosed area.
         explicit = self.grid.spawn_cells()
-        all_candidates = explicit if explicit else self._enclosed_spawn_cells()
+        candidates = explicit if explicit else self._enclosed_spawn_cells()
 
-        if not all_candidates:
+        # Keep only cells with enough wall clearance for the agent body.
+        candidates = [(r, c) for r, c in candidates
+                      if float(self._wall_dist[r, c]) >= AGENT_RADIUS]
+
+        if not candidates:
             # Last resort: any passable non-exit cell (open plan with no walls).
-            all_candidates = [(r, c)
-                              for r in range(self.grid.rows)
-                              for c in range(self.grid.cols)
-                              if self.grid.is_passable(r, c)
-                              and int(self.grid.cells[r, c]) != EXIT]
-        if not all_candidates:
+            candidates = [(r, c)
+                          for r in range(self.grid.rows)
+                          for c in range(self.grid.cols)
+                          if self.grid.is_passable(r, c)
+                          and int(self.grid.cells[r, c]) != EXIT]
+        if not candidates:
             return
 
-        # Build per-group spawn assignments: list of (n, desired_speed, tau, radius, group_id)
-        if self._groups:
-            assignments = []
-            allocated = 0
-            for i, g in enumerate(self._groups):
-                if i < len(self._groups) - 1:
-                    n = max(0, round(g.get('fraction', 0.0) * count))
-                else:
-                    n = max(0, count - allocated)   # last group absorbs rounding remainder
-                allocated += n
-                assignments.append((
-                    n,
-                    float(g.get('desired_speed', V_DESIRED)),
-                    float(g.get('tau',           TAU)),
-                    float(g.get('radius',        AGENT_RADIUS)),
-                    str(g.get('id',              f'group_{i}')),
-                ))
-        else:
-            assignments = [(count, V_DESIRED, TAU, AGENT_RADIUS, 'default')]
-
-        for n, desired_speed, tau, radius, group_id in assignments:
-            if n <= 0:
-                continue
-
-            # Filter candidates by this group's physical radius
-            candidates = [(r, c) for r, c in all_candidates
-                          if float(self._wall_dist[r, c]) >= radius]
-            if not candidates:
-                candidates = all_candidates
-
-            idxs = rng.integers(0, len(candidates), size=n)
-            for idx in idxs:
-                r, c = candidates[int(idx)]
-                dr, dc = 0.0, 0.0
-                for _ in range(20):
-                    tr = rng.uniform(-0.35, 0.35)
-                    tc = rng.uniform(-0.35, 0.35)
-                    nr = int(np.clip(r + tr, 0, self.grid.rows - 1))
-                    nc = int(np.clip(c + tc, 0, self.grid.cols - 1))
-                    if (self.grid.is_passable(nr, nc)
-                            and int(self.grid.cells[nr, nc]) != EXIT
-                            and float(self._wall_dist[nr, nc]) >= radius):
-                        dr, dc = tr, tc
-                        break
-                self.agents.append(Agent(
-                    id=self._next_id, row=r + dr, col=c + dc,
-                    desired_speed=desired_speed, tau=tau, radius=radius, group_id=group_id,
-                ))
-                self._next_id += 1
+        idxs = rng.integers(0, len(candidates), size=count)
+        for idx in idxs:
+            r, c = candidates[idx]
+            dr, dc = 0.0, 0.0
+            for _ in range(20):
+                tr = rng.uniform(-0.35, 0.35)
+                tc = rng.uniform(-0.35, 0.35)
+                nr = int(np.clip(r + tr, 0, self.grid.rows - 1))
+                nc = int(np.clip(c + tc, 0, self.grid.cols - 1))
+                if (self.grid.is_passable(nr, nc)
+                        and int(self.grid.cells[nr, nc]) != EXIT
+                        and float(self._wall_dist[nr, nc]) >= AGENT_RADIUS):
+                    dr, dc = tr, tc
+                    break
+            self.agents.append(Agent(id=self._next_id, row=r + dr, col=c + dc))
+            self._next_id += 1
 
     # ── Step ─────────────────────────────────────────────────────────────────
 
@@ -249,18 +211,13 @@ class Simulation:
         pos = np.array([[a.row, a.col] for a in self.agents], dtype=np.float64)  # (n,2)
         vel = np.array([[a.vr,  a.vc]  for a in self.agents], dtype=np.float64)  # (n,2)
 
-        # Per-agent parameter arrays (used throughout the step)
-        radii_arr = np.array([a.radius for a in self.agents], dtype=np.float64)  # (n,)
-        # Pairwise sum-of-radii matrix — computed once, reused in repulsion + hard separation
-        r_sum_mat = radii_arr[:, np.newaxis] + radii_arr[np.newaxis, :]           # (n,n)
-
         force = np.zeros((n, 2), dtype=np.float64)
 
         # ── Driving force ────────────────────────────────────────────────────
         for i, ag in enumerate(self.agents):
             d = desired_direction(self.flow, ag.row, ag.col)   # (dy, dx)
-            v_des = d * ag.desired_speed
-            force[i] += MASS * (v_des - vel[i]) / ag.tau
+            v_des = d * V_DESIRED
+            force[i] += MASS * (v_des - vel[i]) / TAU
 
         # ── Agent–agent repulsion (vectorised pairwise) ──────────────────────
         if n > 1:
@@ -268,7 +225,8 @@ class Simulation:
             dist_mat = np.linalg.norm(dr, axis=-1)                # (n,n)
             np.fill_diagonal(dist_mat, np.inf)
 
-            overlap = r_sum_mat - dist_mat                        # positive = overlapping
+            r_sum = 2 * AGENT_RADIUS                              # sum of radii
+            overlap = r_sum - dist_mat                            # positive = overlapping
             magnitude = A_SOC * np.exp(overlap / B_SOC)          # (n,n)
             np.fill_diagonal(magnitude, 0.0)
 
@@ -279,7 +237,7 @@ class Simulation:
 
         # ── Wall repulsion (bilinear boundary-corrected, vectorised) ────────────
         d_wall_v, wall_grad_v = self._bilinear_wall(pos)
-        wall_mag = A_WALL * np.exp((radii_arr - np.maximum(d_wall_v, 1e-9)) / B_WALL)
+        wall_mag = A_WALL * np.exp((AGENT_RADIUS - np.maximum(d_wall_v, 1e-9)) / B_WALL)
         force += wall_mag[:, np.newaxis] * wall_grad_v
 
         # ── Euler integration ────────────────────────────────────────────────
@@ -291,17 +249,22 @@ class Simulation:
         pos  = pos + vel * dt
 
         # ── Hard body separation — geometric constraint, not just a force ─────
+        # Iterating once is enough for small overlaps; deeper overlaps are rare
+        # after the force step already included repulsion.
         if n > 1:
             sep_dr  = pos[:, np.newaxis, :] - pos[np.newaxis, :, :]   # (n,n,2)
             sep_d   = np.linalg.norm(sep_dr, axis=-1)                  # (n,n)
             np.fill_diagonal(sep_d, np.inf)
-            overlap_sep = np.maximum(0.0, r_sum_mat - sep_d)           # (n,n)
-            np.fill_diagonal(overlap_sep, 0.0)
-            if overlap_sep.any():
+            min_sep = 2.0 * AGENT_RADIUS
+            overlap = np.maximum(0.0, min_sep - sep_d)                 # (n,n)
+            np.fill_diagonal(overlap, 0.0)
+            if overlap.any():
                 safe_d   = np.where(sep_d < 1e-9, 1e-9, sep_d)
                 unit_sep = sep_dr / safe_d[:, :, np.newaxis]           # (n,n,2)
-                pos += (overlap_sep[:, :, np.newaxis] * unit_sep).sum(axis=1) * 0.5
-                vel[np.any(overlap_sep > 0.0, axis=1)] *= 0.85
+                # Push each agent by half the overlap in the separation direction
+                pos += (overlap[:, :, np.newaxis] * unit_sep).sum(axis=1) * 0.5
+                # Dampen velocity of agents that were in contact to prevent bounce
+                vel[np.any(overlap > 0.0, axis=1)] *= 0.85
 
         # ── Wall penetration correction ───────────────────────────────────
         rows_g, cols_g = self.grid.rows, self.grid.cols
@@ -323,7 +286,8 @@ class Simulation:
                     vel[i, 0] = 0.0
                     vel[i, 1] = 0.0
 
-        # ── Emergency snap: if an agent is still in an impassable cell ────────
+        # ── Emergency snap: if an agent is still in an impassable cell (e.g.
+        #    caught between two obstacles), teleport it to the nearest passable cell.
         for i in range(n):
             nr = int(np.clip(pos[i, 0], 0, rows_g - 1))
             nc = int(np.clip(pos[i, 1], 0, cols_g - 1))
@@ -336,10 +300,12 @@ class Simulation:
                     vel[i, 1] = 0.0
 
         # ── Radius clearance: hard-push any agent whose body overlaps a surface ──
+        # Uses the same bilinear boundary distance so the correction is
+        # sub-cell accurate (integer lookup would miss agents at cell edges).
         d_wall_v2, wall_grad_v2 = self._bilinear_wall(pos)
-        too_close = d_wall_v2 < radii_arr
+        too_close = d_wall_v2 < AGENT_RADIUS
         if too_close.any():
-            push = np.maximum(0.0, radii_arr - d_wall_v2)
+            push = np.maximum(0.0, AGENT_RADIUS - d_wall_v2)
             pos += wall_grad_v2 * (push * too_close)[:, np.newaxis]
             toward = -(vel * wall_grad_v2).sum(axis=-1)     # +ve = moving toward wall
             cancel = too_close & (toward > 0)
@@ -356,7 +322,10 @@ class Simulation:
             if self._at_exit(ag):
                 self.evacuated += 1
             else:
-                # Stuck detection: kick if nearly stationary for STUCK_TICKS consecutive steps.
+                # Stuck detection: if nearly stationary for STUCK_TICKS consecutive steps,
+                # apply a flow-aware kick to escape force-balance deadlocks.
+                # Kick = flow-field direction (toward exit) + random perpendicular nudge.
+                # This avoids kicking straight into a wall, which gets cancelled immediately.
                 if np.hypot(ag.vr, ag.vc) < STUCK_SPEED:
                     ag.stuck_counter += 1
                     if ag.stuck_counter >= STUCK_TICKS:
