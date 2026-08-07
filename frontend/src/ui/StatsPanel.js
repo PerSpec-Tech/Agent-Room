@@ -9,18 +9,24 @@ export class StatsPanel {
   }
 
   render() {
-    const { elapsed, remaining, evacuated } = AppState.stats;
+    const { elapsed, remaining, evacuated, stranded, timedOut } = AppState.stats;
     const total  = AppState.totalAgents;
     const status = AppState.simStatus;
+    // "Stranded" = body too wide for any exit. "Blocked" = fits, never got out.
+    const strandedStat = [
+      stranded > 0 ? `<span class="stat" title="Body too wide to fit through any exit"><span class="stat-label">Stranded</span><span class="stat-value status-stranded">${stranded}</span></span>` : '',
+      timedOut > 0 ? `<span class="stat" title="Made no headway for a long stretch and the run ended before they got out. A simulation limit, not a physical outcome — check the plan around them."><span class="stat-label">Unresolved</span><span class="stat-value status-stranded">${timedOut}</span></span>` : '',
+    ].join('');
 
-    if (AppState.completionTime !== null && remaining === 0 && evacuated > 0) {
+    if (AppState.completionTime !== null && remaining === 0 && (evacuated > 0 || stranded > 0 || timedOut > 0)) {
       const rate = AppState.completionTime > 0
         ? (evacuated / AppState.completionTime).toFixed(1)
         : '—';
       this.#el.innerHTML = `
         <span class="stat-dot done"></span>
         <span class="stat"><span class="stat-label">Cleared in</span><span class="stat-value status-done">${AppState.completionTime.toFixed(1)}s</span></span>
-        <span class="stat"><span class="stat-label">Agents</span><span class="stat-value">${evacuated}</span></span>
+        <span class="stat"><span class="stat-label">Evacuated</span><span class="stat-value">${evacuated}</span></span>
+        ${strandedStat}
         <span class="stat"><span class="stat-label">Rate</span><span class="stat-value">${rate}/s</span></span>
         <span class="stat"><span class="stat-label">Status</span><span class="status-done">done &#9733;</span></span>
       `;
@@ -37,6 +43,7 @@ export class StatsPanel {
       <span class="stat"><span class="stat-label">Time</span><span class="stat-value">${elapsed.toFixed(1)}s</span></span>
       <span class="stat"><span class="stat-label">Remaining</span><span class="stat-value">${remainingLabel}</span></span>
       <span class="stat"><span class="stat-label">Evacuated</span><span class="stat-value">${evacuated}</span></span>
+      ${strandedStat}
       <span class="stat"><span class="stat-label">Rate</span><span class="stat-value">${rate}</span></span>
       <span class="stat"><span class="stat-label">Status</span><span class="status-${status}">${status}</span></span>
     `;

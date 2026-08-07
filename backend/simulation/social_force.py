@@ -19,23 +19,52 @@ import numpy as np
 from dataclasses import dataclass, field
 from typing import Optional
 from .grid import Grid, EMPTY, EXIT
-from .flow_field import build_flow_field, desired_direction
+from .flow_field import build_flow_field, desired_direction, sample_dirs
+from . import profiles
 
 # ── Model constants ──────────────────────────────────────────────────────────
 DT            = 0.05    # s  integration time step
-V_DESIRED     = 1.2     # cells/s  preferred walking speed
+V_DESIRED     = 1.2     # cells/s  preferred speed when a group names none
+V_SPREAD      = 0.10    # relative sd of preferred speed *within* a group
+V_PREF_MIN    = 0.20    # cells/s  floor on per-agent preferred speed
+V_PREF_MAX    = 2.80    # cells/s  ceiling on per-agent preferred speed
 TAU           = 0.5     # s   relaxation time (how fast agent accelerates)
 MASS          = 80.0    # kg  (only affects magnitude, not qualitative behaviour)
 
-A_SOC         = 3.0     # N   agent–agent social repulsion (pre-contact avoidance)
-B_SOC         = 0.2     # cells  repulsion decay length
-AGENT_RADIUS  = 0.4     # cells  physical radius (0.4 × 0.5 m = 0.2 m radius = 40 cm diameter)
+# Social repulsion. The *range* is what makes a crowd avoid rather than
+# collide-and-separate: at B_SOC = 0.2 cells (0.1 m) the term stayed negligible
+# until bodies already overlapped, so the geometric constraint did all the work
+# and agents bundled into single-file ropes. B_SOC ≈ 0.28 m engages about a
+# body-width out, which is where people actually start steering around others.
+A_SOC         = 90.0    # N   agent–agent social repulsion (pre-contact avoidance)
+B_SOC         = 0.55    # cells  repulsion decay length
+LAMBDA_SOC    = 0.35    # anisotropy — weight of neighbours behind vs in front
+AGENT_RADIUS  = 0.4     # cells  default physical radius (0.2 m → 40 cm diameter)
+
+# Profile radii are used as authored — a body wider than the opening genuinely
+# cannot get through, and reporting that is the useful answer for an evacuation
+# study. Such agents are detected up front (see _reachable_mask) and retired as
+# "stranded" once they have travelled as far as they can, so a run still ends.
+# Sub-cell resolution for wall clearance, shared by the physics and the fit test
+# so the two can never disagree. Must be ODD: an even factor straddles the cell
+# centre and never samples it, which is the best standing position in a 1-wide
+# door. Clearance peaks along a ridge down the middle of an opening, and any
+# sampled field underestimates that peak by up to half the sample spacing — 5
+# keeps the error to 0.1 cells (5 cm) while costing 25 cells of memory each.
+_REFINE           = 5
+FIT_EPS           = 1e-6   # tolerance so an exact-fit body resolves deterministically
+STRANDED_TICKS    = 200    # flagged-unable: ticks without progress before retiring (~10 s)
+HARD_STALL_TICKS  = 1200   # length of the net-progress window (~60 s)
+PROGRESS_EPS      = 0.25   # net closing on an exit that counts as progress
+KICK_EVERY        = 300    # ticks between rescue nudges while not progressing (~15 s)
+SIM_MAX_TIME      = 600.0  # s  absolute backstop so a run always terminates
 
 A_WALL        = 20.0    # N   wall repulsion — must dominate agent-agent push near walls
 B_WALL        = 0.12    # cells  steep decay so force is concentrated near surface
 
 MAX_SPEED     = 3.0     # cells/s  velocity cap (prevents explosion)
-EXIT_RADIUS   = 1.2     # cells  distance at which agent is considered evacuated
+EXIT_RADIUS   = 1.2     # cells  absorb radius for exits with no outside to walk into
+EXIT_CLEAR    = 1.5     # cells  distance past the exit centre before removal
 
 STUCK_SPEED   = 0.08   # cells/s — speed below which an agent is considered stuck
 STUCK_TICKS   = 20     # consecutive ticks at STUCK_SPEED before a kick is applied (~1 s)
@@ -52,8 +81,23 @@ class Agent:
     vc:  float = 0.0    # velocity col component
     stuck_counter: int = 0   # consecutive ticks below STUCK_SPEED
     group: int = 0      # scenario group index (for frontend colour ring)
+    # Per-agent kinematics, from the group's movement profile (profiles.json)
+    v_pref: float = V_DESIRED     # cells/s  preferred walking speed
+    tau:    float = TAU           # s        relaxation time
+    radius: float = AGENT_RADIUS  # cells    physical radius
+    stranded: bool = False        # body too wide for any route out
+    settle_ticks: int = 0         # consecutive ticks barely moving
+    window_ref: float = float('inf')  # geodesic time-to-exit at window start
+    window_ticks: int = 0         # ticks elapsed in the current progress window
+    reason: str = ''              # once retired: 'stranded' | 'unresolved'
 
     def to_dict(self) -> dict:
+        # `u` is speed as a fraction of *this agent's own* preferred pace. Raw
+        # speed would be misleading: a wheelchair user at 0.36 cells/s is
+        # walking normally, not congested, and colouring by absolute speed would
+        # paint every accessible route as a bottleneck.
+        speed = (self.vr * self.vr + self.vc * self.vc) ** 0.5
+        u = speed / self.v_pref if self.v_pref > 1e-6 else 0.0
         return {
             "id":    self.id,
             "x":     round(self.col, 3),
@@ -61,41 +105,68 @@ class Agent:
             "vx":    round(self.vc,  3),
             "vy":    round(self.vr,  3),
             "group": self.group,
+            "r":     round(self.radius, 3),   # cells — drawn at true body size
+            "u":     round(min(1.0, u), 3),   # 1 = free-flowing, 0 = stopped
         }
 
 
 class Simulation:
     def __init__(self, grid: Grid, agent_count: int, speed_scale: float = 1.0, groups: list = None):
         self.grid        = grid
-        self.flow        = build_flow_field(grid)
         self.agents: list[Agent] = []
         self.elapsed     = 0.0
         self.evacuated   = 0
+        self.stranded    = 0     # body cannot fit through any route out
+        self.timed_out   = 0     # fits, but never made it through
+        # Retired agents are kept, not discarded: where an evacuation leaves
+        # people behind is the most important thing a plan can tell you.
+        self.retired: list[Agent] = []
         self.speed_scale = speed_scale
+        self._reach_cache: dict = {}
         self._next_id    = 0
-        self._groups     = groups or []
-        self._wall_dist  = self._precompute_wall_dist()
+        self._groups     = [profiles.resolve(dict(g)) for g in (groups or [])]
+        self._outside    = self._exterior_cells()
+        self._wall_dist  = self._precompute_wall_dist()   # cell-level, for spawn + field cost
         self._wall_grad  = self._precompute_wall_grad()
+        # Sub-cell boundary distance drives the physics — see _precompute_wall_fine.
+        self._wd_fine, self._wg_fine = self._precompute_wall_fine()
+        # Wall distance feeds the field's clearance cost, so it must exist first.
+        # `_arrival` is the geodesic time-to-exit, used to judge real progress.
+        self.flow, self._arrival = build_flow_field(grid, self._outside, self._wall_dist)
         self._exit_cells = grid.exit_cells()
+        # Exits with no exterior neighbour are interior doors — nowhere to walk
+        # out to, so they absorb on contact instead.
+        self._inner_exits = [
+            (r, c) for r, c in self._exit_cells
+            if not any((r + dr, c + dc) in self._outside
+                       for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)))
+        ]
         self._spawn_agents(agent_count)
 
     # ── Setup ────────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _cell(v: float, limit: int) -> int:
+        """Continuous coordinate → cell index. Cell centres sit on integers, so
+        cell r spans [r-0.5, r+0.5) — rounding, not truncation."""
+        return int(np.clip(round(v), 0, limit - 1))
+
     def _bilinear_wall(self, pos: np.ndarray):
         """Return (boundary_dist, unit_grad) for every agent, bilinearly
-        interpolated at the agent's fractional position.
+        interpolated at the agent's fractional position on the sub-cell grid.
 
-        distance_transform_edt measures cell-centre to cell-centre, so the
-        physical wall boundary is 0.5 cells closer.  Subtracting 0.5 gives
-        the true gap between the agent and the solid surface.
+        Sub-cell `j` is centred at `(j - (K-1)/2) / K` in cell coordinates, so a
+        cell-space position maps to `x*K + (K-1)/2`. The field already holds
+        distance to the surface, so no further correction is applied here.
         """
-        rows_g, cols_g = self.grid.rows, self.grid.cols
-        rf = np.clip(pos[:, 0], 0.0, rows_g - 1.001)
-        cf = np.clip(pos[:, 1], 0.0, cols_g - 1.001)
+        K = _REFINE
+        fr_n, fc_n = self._wd_fine.shape
+        rf = np.clip(pos[:, 0] * K + (K - 1) / 2.0, 0.0, fr_n - 1.001)
+        cf = np.clip(pos[:, 1] * K + (K - 1) / 2.0, 0.0, fc_n - 1.001)
         r0 = rf.astype(np.int32)
         c0 = cf.astype(np.int32)
-        r1 = np.minimum(r0 + 1, rows_g - 1)
-        c1 = np.minimum(c0 + 1, cols_g - 1)
+        r1 = np.minimum(r0 + 1, fr_n - 1)
+        c1 = np.minimum(c0 + 1, fc_n - 1)
         fr = rf - r0
         fc = cf - c0
 
@@ -104,19 +175,43 @@ class Simulation:
         w01 = (1 - fr) *      fc
         w11 =      fr  *      fc
 
-        dist = (self._wall_dist[r0, c0] * w00 +
-                self._wall_dist[r1, c0] * w10 +
-                self._wall_dist[r0, c1] * w01 +
-                self._wall_dist[r1, c1] * w11) - 0.5   # physical boundary distance
+        dist = (self._wd_fine[r0, c0] * w00 +
+                self._wd_fine[r1, c0] * w10 +
+                self._wd_fine[r0, c1] * w01 +
+                self._wd_fine[r1, c1] * w11)
 
-        grad = (self._wall_grad[r0, c0] * w00[:, np.newaxis] +
-                self._wall_grad[r1, c0] * w10[:, np.newaxis] +
-                self._wall_grad[r0, c1] * w01[:, np.newaxis] +
-                self._wall_grad[r1, c1] * w11[:, np.newaxis])
+        grad = (self._wg_fine[r0, c0] * w00[:, np.newaxis] +
+                self._wg_fine[r1, c0] * w10[:, np.newaxis] +
+                self._wg_fine[r0, c1] * w01[:, np.newaxis] +
+                self._wg_fine[r1, c1] * w11[:, np.newaxis])
         gmag = np.linalg.norm(grad, axis=-1, keepdims=True)
         grad = grad / np.maximum(gmag, 1e-9)
 
         return dist.astype(np.float64), grad.astype(np.float64)
+
+    def _precompute_wall_fine(self):
+        """Boundary distance and its gradient on a `_REFINE`× sub-cell grid.
+
+        A cell-resolution distance transform measures to the nearest wall
+        *cell centre*, and across an even-width opening the two middle cells sit
+        equidistant from opposite jambs — so the field is flat there and no
+        amount of interpolation recovers the fact that the midpoint is further
+        from both. A 2-cell door then reads as 0.5 clear instead of 1.0, and any
+        body wider than that is shoved away from an opening it would fit through
+        comfortably. Sub-cell sampling resolves the positions between centres,
+        and uses the same refinement as `_reachable_mask` so the physics and the
+        "can this body get out" test can never disagree.
+        """
+        from scipy.ndimage import distance_transform_edt
+        K = _REFINE
+        fine = np.repeat(np.repeat(self.grid.passable_mask(), K, axis=0), K, axis=1)
+        # Distance to the nearest blocked sub-cell centre, less half a sub-cell
+        # to land on the surface itself.
+        dist = distance_transform_edt(fine, sampling=1.0 / K) - 0.5 / K
+        gy, gx = np.gradient(dist, 1.0 / K)
+        mag = np.hypot(gy, gx) + 1e-9
+        grad = np.stack([gy / mag, gx / mag], axis=-1)
+        return dist.astype(np.float32), grad.astype(np.float32)
 
     def _precompute_wall_dist(self) -> np.ndarray:
         """Euclidean distance from each cell centre to nearest wall/obstacle boundary."""
@@ -133,14 +228,15 @@ class Simulation:
         mag = np.hypot(gy, gx) + 1e-9
         return np.stack([gy / mag, gx / mag], axis=-1).astype(np.float32)
 
-    def _enclosed_spawn_cells(self) -> list:
-        """Return EMPTY cells that are enclosed by walls — unreachable from the
-        grid border without crossing a wall, obstacle, or exit cell."""
+    def _exterior_cells(self) -> set:
+        """Return the open space *outside* the enclosure: EMPTY cells reachable
+        from the grid border without crossing a wall, obstacle, or exit cell.
+
+        Exits act as barriers, so a doorway is never itself 'outside' — an agent
+        standing in the opening still has somewhere to walk to."""
         from collections import deque
         rows, cols = self.grid.rows, self.grid.cols
 
-        # Flood-fill outward from every EMPTY cell on the grid border.
-        # Exits and walls act as barriers so interior cells stay unmarked.
         outside: set = set()
         q: deque = deque()
         for r in range(rows):
@@ -160,8 +256,78 @@ class Simulation:
                     outside.add((nr, nc))
                     q.append((nr, nc))
 
-        return [(r, c) for r in range(rows) for c in range(cols)
-                if int(self.grid.cells[r, c]) == EMPTY and (r, c) not in outside]
+        return outside
+
+    def _clearance_mask(self, radius: float) -> np.ndarray:
+        """Cells a body of `radius` can stand in without overlapping a surface.
+
+        distance_transform_edt measures centre-to-centre, so the physical
+        boundary is 0.5 cells nearer than the value it reports — the same
+        correction _bilinear_wall applies.
+        """
+        return self.grid.passable_mask() & (self._wall_dist >= radius + 0.5)
+
+    def _reachable_mask(self, radius: float) -> np.ndarray:
+        """Cells from which a body of `radius` can actually reach open ground.
+
+        Flood-fills inward from the exterior through cells wide enough to hold
+        the body, so a doorway narrower than the body simply does not connect.
+        This is what makes "the wheelchair cannot get out of that door" a
+        determinate fact rather than a run that hangs.
+        """
+        key = round(float(radius), 3)
+        cached = self._reach_cache.get(key)
+        if cached is not None:
+            return cached
+
+        from collections import deque
+        from scipy.ndimage import distance_transform_edt
+
+        # Solved on a sub-cell grid, because cell resolution alone gets both
+        # common doorway widths wrong in opposite directions: the two cells of a
+        # 2-wide door each sit one cell from their own jamb, so a body that can
+        # walk straight down the middle is rejected. The refinement factor must
+        # be ODD — with an even one the samples straddle the cell centre and
+        # miss it, which is exactly the best standing position in a 1-wide door.
+        K = _REFINE
+        rows, cols = self.grid.rows, self.grid.cols
+        fine = np.repeat(np.repeat(self.grid.passable_mask(), K, axis=0), K, axis=1)
+        # Distance to the nearest blocked sub-cell *centre*; the surface itself
+        # is half a sub-cell nearer.
+        d = distance_transform_edt(fine, sampling=1.0 / K)
+        fits = fine & (d >= radius + 0.5 / K - FIT_EPS)
+
+        seeds = self._outside if self._outside else set(self._exit_cells)
+        seen = np.zeros(fine.shape, dtype=bool)
+        q: deque = deque()
+        for r, c in seeds:
+            for sr in range(K * r, K * r + K):
+                for sc in range(K * c, K * c + K):
+                    if fits[sr, sc] and not seen[sr, sc]:
+                        seen[sr, sc] = True
+                        q.append((sr, sc))
+
+        fr, fc = fine.shape
+        while q:
+            r, c = q.popleft()
+            for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                nr, nc = r + dr, c + dc
+                if (0 <= nr < fr and 0 <= nc < fc
+                        and fits[nr, nc] and not seen[nr, nc]):
+                    seen[nr, nc] = True
+                    q.append((nr, nc))
+
+        # A cell counts as reachable if any of its sub-cells is.
+        coarse = seen.reshape(rows, K, cols, K).any(axis=(1, 3))
+        self._reach_cache[key] = coarse
+        return coarse
+
+    def _enclosed_spawn_cells(self) -> list:
+        """EMPTY cells enclosed by walls — everything that isn't exterior."""
+        return [(r, c)
+                for r in range(self.grid.rows)
+                for c in range(self.grid.cols)
+                if int(self.grid.cells[r, c]) == EMPTY and (r, c) not in self._outside]
 
     def _spawn_agents(self, count: int) -> None:
         rng = np.random.default_rng(42)
@@ -199,21 +365,50 @@ class Simulation:
         else:
             group_ids = [0] * count
 
-        idxs = rng.integers(0, len(candidates), size=count)
-        for i, idx in enumerate(idxs):
-            r, c = candidates[int(idx)]
+        # Spawn cells wide enough for each distinct body radius. A wide body
+        # placed in a narrow nook would be wedged from tick zero, which is a
+        # spawning artefact rather than a finding about the plan.
+        wide_cache: dict = {}
+        def cells_for(radius: float) -> list:
+            key = round(float(radius), 3)
+            if key not in wide_cache:
+                fit = [(r, c) for r, c in candidates
+                       if float(self._wall_dist[r, c]) >= radius + 0.5]
+                wide_cache[key] = fit or candidates
+            return wide_cache[key]
+
+        for i in range(count):
+            gid = group_ids[i]
+            g   = groups[gid] if groups and gid < len(groups) else {}
+            radius = float(g.get('radius', AGENT_RADIUS))
+
+            pool = cells_for(radius)
+            r, c = pool[int(rng.integers(0, len(pool)))]
             dr, dc = 0.0, 0.0
             for _ in range(20):
                 tr = rng.uniform(-0.35, 0.35)
                 tc = rng.uniform(-0.35, 0.35)
-                nr = int(np.clip(r + tr, 0, self.grid.rows - 1))
-                nc = int(np.clip(c + tc, 0, self.grid.cols - 1))
+                nr = self._cell(r + tr, self.grid.rows)
+                nc = self._cell(c + tc, self.grid.cols)
                 if (self.grid.is_passable(nr, nc)
                         and int(self.grid.cells[nr, nc]) != EXIT
-                        and float(self._wall_dist[nr, nc]) >= AGENT_RADIUS):
+                        and float(self._wall_dist[nr, nc]) >= radius + 0.5):
                     dr, dc = tr, tc
                     break
-            self.agents.append(Agent(id=self._next_id, row=r + dr, col=c + dc, group=group_ids[i]))
+
+            # Kinematics from the group's movement profile. Real crowds vary
+            # within a category too, so preferred speed gets a small spread —
+            # without it a group advances as one rigid block.
+            v = float(g.get('desired_speed', V_DESIRED)) * float(rng.normal(1.0, V_SPREAD))
+            # Can a body this wide reach open ground at all on this plan?
+            reachable = self._reachable_mask(radius)
+            self.agents.append(Agent(
+                id=self._next_id, row=r + dr, col=c + dc, group=gid,
+                v_pref=float(np.clip(v, V_PREF_MIN, V_PREF_MAX)),
+                tau=float(g.get('tau', TAU)),
+                radius=radius,
+                stranded=not bool(reachable[r, c]),
+            ))
             self._next_id += 1
 
     # ── Step ─────────────────────────────────────────────────────────────────
@@ -231,11 +426,17 @@ class Simulation:
 
         force = np.zeros((n, 2), dtype=np.float64)
 
+        # Per-agent kinematics (from each agent's movement profile)
+        v_pref = np.array([a.v_pref for a in self.agents], dtype=np.float64)
+        tau_i  = np.array([a.tau    for a in self.agents], dtype=np.float64)
+        rad_i  = np.array([a.radius for a in self.agents], dtype=np.float64)
+
         # ── Driving force (vectorised — one NumPy lookup for all agents) ───────
-        rows_i = np.clip(pos[:, 0].astype(np.int32), 0, self.grid.rows - 1)
-        cols_i = np.clip(pos[:, 1].astype(np.int32), 0, self.grid.cols - 1)
-        dirs = self.flow[rows_i, cols_i]      # (n,2) desired unit directions
-        force += MASS * (dirs * V_DESIRED - vel) / TAU
+        # Bilinearly sampled between cell centres: a nearest-cell lookup makes
+        # the desired heading jump as an agent crosses a cell boundary, which
+        # shows up as a kink in the path.
+        dirs = sample_dirs(self.flow, pos[:, 0], pos[:, 1])   # (n,2) unit directions
+        force += MASS * (dirs * v_pref[:, np.newaxis] - vel) / tau_i[:, np.newaxis]
 
         # ── Agent–agent repulsion (vectorised pairwise) ──────────────────────
         if n > 1:
@@ -243,19 +444,28 @@ class Simulation:
             dist_mat = np.linalg.norm(dr, axis=-1)                # (n,n)
             np.fill_diagonal(dist_mat, np.inf)
 
-            r_sum = 2 * AGENT_RADIUS                              # sum of radii
+            r_sum = rad_i[:, np.newaxis] + rad_i[np.newaxis, :]   # per-pair radii
             overlap = r_sum - dist_mat                            # positive = overlapping
             magnitude = A_SOC * np.exp(overlap / B_SOC)          # (n,n)
-            np.fill_diagonal(magnitude, 0.0)
 
             # unit vectors from j to i
             safe_dist = np.where(dist_mat < 1e-9, 1e-9, dist_mat)
             unit = dr / safe_dist[:, :, np.newaxis]              # (n,n,2)
+
+            # Anisotropy (Helbing 2000): you steer around what is in front of
+            # you, not what is behind. Without it agents are shoved by people
+            # they cannot see, which suppresses lane formation.
+            speed_i = np.linalg.norm(vel, axis=-1, keepdims=True)
+            head    = np.where(speed_i > 1e-6, vel / np.maximum(speed_i, 1e-9), dirs)
+            cos_phi = -(unit * head[:, np.newaxis, :]).sum(axis=-1)   # +1 = dead ahead
+            magnitude *= LAMBDA_SOC + (1.0 - LAMBDA_SOC) * (1.0 + cos_phi) * 0.5
+            np.fill_diagonal(magnitude, 0.0)
+
             force += (magnitude[:, :, np.newaxis] * unit).sum(axis=1)
 
         # ── Wall repulsion (bilinear boundary-corrected, vectorised) ────────────
         d_wall_v, wall_grad_v = self._bilinear_wall(pos)
-        wall_mag = A_WALL * np.exp((AGENT_RADIUS - np.maximum(d_wall_v, 1e-9)) / B_WALL)
+        wall_mag = A_WALL * np.exp((rad_i - np.maximum(d_wall_v, 1e-9)) / B_WALL)
         force += wall_mag[:, np.newaxis] * wall_grad_v
 
         # ── Euler integration ────────────────────────────────────────────────
@@ -273,7 +483,7 @@ class Simulation:
             sep_dr  = pos[:, np.newaxis, :] - pos[np.newaxis, :, :]   # (n,n,2)
             sep_d   = np.linalg.norm(sep_dr, axis=-1)                  # (n,n)
             np.fill_diagonal(sep_d, np.inf)
-            min_sep = 2.0 * AGENT_RADIUS
+            min_sep = rad_i[:, np.newaxis] + rad_i[np.newaxis, :]
             overlap = np.maximum(0.0, min_sep - sep_d)                 # (n,n)
             np.fill_diagonal(overlap, 0.0)
             if overlap.any():
@@ -287,11 +497,11 @@ class Simulation:
         # ── Wall penetration correction ───────────────────────────────────
         rows_g, cols_g = self.grid.rows, self.grid.cols
         for i in range(n):
-            nr = int(np.clip(pos[i, 0], 0, rows_g - 1))
-            nc = int(np.clip(pos[i, 1], 0, cols_g - 1))
+            nr = self._cell(pos[i, 0], rows_g)
+            nc = self._cell(pos[i, 1], cols_g)
             if not self.grid.is_passable(nr, nc):
-                or_ = int(np.clip(pos_old[i, 0], 0, rows_g - 1))
-                oc  = int(np.clip(pos_old[i, 1], 0, cols_g - 1))
+                or_ = self._cell(pos_old[i, 0], rows_g)
+                oc  = self._cell(pos_old[i, 1], cols_g)
                 # Try sliding along each axis independently
                 if self.grid.is_passable(or_, nc):
                     pos[i, 0] = pos_old[i, 0]
@@ -307,8 +517,8 @@ class Simulation:
         # ── Emergency snap: if an agent is still in an impassable cell (e.g.
         #    caught between two obstacles), teleport it to the nearest passable cell.
         for i in range(n):
-            nr = int(np.clip(pos[i, 0], 0, rows_g - 1))
-            nc = int(np.clip(pos[i, 1], 0, cols_g - 1))
+            nr = self._cell(pos[i, 0], rows_g)
+            nc = self._cell(pos[i, 1], cols_g)
             if not self.grid.is_passable(nr, nc):
                 snap = self._nearest_passable(nr, nc)
                 if snap is not None:
@@ -321,13 +531,24 @@ class Simulation:
         # Uses the same bilinear boundary distance so the correction is
         # sub-cell accurate (integer lookup would miss agents at cell edges).
         d_wall_v2, wall_grad_v2 = self._bilinear_wall(pos)
-        too_close = d_wall_v2 < AGENT_RADIUS
+        too_close = d_wall_v2 < rad_i
         if too_close.any():
-            push = np.maximum(0.0, AGENT_RADIUS - d_wall_v2)
+            push = np.maximum(0.0, rad_i - d_wall_v2)
             pos += wall_grad_v2 * (push * too_close)[:, np.newaxis]
             toward = -(vel * wall_grad_v2).sum(axis=-1)     # +ve = moving toward wall
             cancel = too_close & (toward > 0)
             vel[cancel] += wall_grad_v2[cancel] * toward[cancel, np.newaxis]
+
+        # Geodesic time-to-exit, used to tell "queueing but still closing in"
+        # apart from "genuinely going nowhere". Two things it must not be:
+        # instantaneous speed (an agent inching through a dense queue is slow
+        # almost every tick yet progressing fine), and straight-line distance to
+        # an exit (which *rises* along long stretches of a correct route through
+        # a spiral or switchback, condemning agents who are doing everything
+        # right).
+        rows_i = np.clip(np.rint(pos[:, 0]).astype(np.int32), 0, self.grid.rows - 1)
+        cols_i = np.clip(np.rint(pos[:, 1]).astype(np.int32), 0, self.grid.cols - 1)
+        to_go  = self._arrival[rows_i, cols_i]
 
         # ── Write back & detect evacuation ──────────────────────────────────
         surviving = []
@@ -337,15 +558,59 @@ class Simulation:
             ag.vr  = float(vel[i, 0])
             ag.vc  = float(vel[i, 1])
 
-            if self._at_exit(ag):
-                self.evacuated += 1
+            speed_i = float(np.hypot(ag.vr, ag.vc))
+            ag.settle_ticks = ag.settle_ticks + 1 if speed_i < STUCK_SPEED else 0
+
+            # Net progress over a *sliding window*, not against an all-time best.
+            # A crowd surge routinely shoves someone backwards; judged against a
+            # high-water mark they could never clear again, such an agent reads
+            # as "no progress" for the rest of the run even while walking
+            # steadily out. The question that matters is only ever: are you
+            # closer than you were a while ago?
+            give_up = False
+            if (int(rows_i[i]), int(cols_i[i])) in self._outside:
+                ag.window_ticks = 0        # through the door and on its way out
+                ag.window_ref = float('inf')
+            elif not np.isfinite(to_go[i]):
+                ag.window_ticks += 1       # no route from here at all
+                give_up = ag.window_ticks >= HARD_STALL_TICKS
             else:
-                # Stuck detection: if nearly stationary for STUCK_TICKS consecutive steps,
-                # apply a flow-aware kick to escape force-balance deadlocks.
-                # Kick = flow-field direction (toward exit) + random perpendicular nudge.
-                # This avoids kicking straight into a wall, which gets cancelled immediately.
-                if np.hypot(ag.vr, ag.vc) < STUCK_SPEED:
+                if not np.isfinite(ag.window_ref):
+                    ag.window_ref = float(to_go[i])
+                ag.window_ticks += 1
+                if ag.window_ticks >= HARD_STALL_TICKS:
+                    if ag.window_ref - to_go[i] < PROGRESS_EPS:
+                        give_up = True     # a whole window, no net headway
+                    else:
+                        ag.window_ref  = float(to_go[i])   # open the next window
+                        ag.window_ticks = 0
+
+            if self._has_evacuated(ag):
+                self.evacuated += 1
+            elif ag.stranded and ag.settle_ticks >= STRANDED_TICKS:
+                # Body too wide for any route out. It has walked to the
+                # blockage and settled against it — a determinate result.
+                self.stranded += 1
+                ag.reason = 'stranded'
+                self.retired.append(ag)
+            elif give_up or self.elapsed >= SIM_MAX_TIME:
+                # Fits somewhere, but made no headway for a whole window. This
+                # is the simulation giving up, not a physical outcome — see
+                # `reason` handling in the UI.
+                self.timed_out += 1
+                ag.reason = 'unresolved'
+                self.retired.append(ag)
+            else:
+                # Stuck detection: nudge an agent that is going nowhere, whether
+                # it is standing still *or* jittering in place. Keying the
+                # rescue on speed alone leaves out the agent that drifts and
+                # orbits at walking pace without ever getting closer — which is
+                # precisely the one that ends up retired in an open room.
+                stalled = (ag.window_ticks > 0 and ag.window_ticks % KICK_EVERY == 0)
+                if not ag.stranded and (speed_i < STUCK_SPEED or stalled):
                     ag.stuck_counter += 1
+                    if stalled:
+                        ag.stuck_counter = STUCK_TICKS   # rescue now
                     if ag.stuck_counter >= STUCK_TICKS:
                         d = desired_direction(self.flow, ag.row, ag.col)  # (dy, dx) unit vec
                         sign = 1.0 if np.random.random() > 0.5 else -1.0
@@ -384,11 +649,30 @@ class Simulation:
                     q.append((nr, nc, d + 1))
         return None
 
-    def _at_exit(self, ag: Agent) -> bool:
-        for er, ec in self._exit_cells:
-            if np.hypot(ag.row - er, ag.col - ec) < EXIT_RADIUS:
+    def _near_any(self, ag: Agent, cells: list, radius: float) -> bool:
+        return any(np.hypot(ag.row - r, ag.col - c) < radius for r, c in cells)
+
+    def _has_evacuated(self, ag: Agent) -> bool:
+        """An agent counts as evacuated once it is genuinely outside — through
+        the opening and clear of it — not merely near the threshold."""
+        if not self._outside:
+            # No enclosure to leave (open plan, or walls flush to the border):
+            # absorb at the exit itself.
+            return self._near_any(ag, self._exit_cells, EXIT_RADIUS)
+
+        rows, cols = self.grid.rows, self.grid.cols
+        r = self._cell(ag.row, rows)
+        c = self._cell(ag.col, cols)
+
+        if (r, c) in self._outside:
+            # At the edge of the plan there is no more ground to cover, so
+            # reaching it counts however tight the margin outside the building.
+            if r in (0, rows - 1) or c in (0, cols - 1):
                 return True
-        return False
+            return not self._near_any(ag, self._exit_cells, EXIT_CLEAR)
+
+        # Still inside: only an interior door can absorb here.
+        return self._near_any(ag, self._inner_exits, EXIT_RADIUS)
 
     # ── Snapshot ─────────────────────────────────────────────────────────────
 
@@ -398,4 +682,10 @@ class Simulation:
             "elapsed":   round(self.elapsed, 2),
             "remaining": len(self.agents),
             "evacuated": self.evacuated,
+            "stranded":  self.stranded,
+            "timedOut":  self.timed_out,
+            # Frozen where they gave up, so the plot shows who was left behind.
+            "blocked":   [{"id": a.id, "x": round(a.col, 3), "y": round(a.row, 3),
+                           "group": a.group, "r": round(a.radius, 3),
+                           "reason": a.reason} for a in self.retired],
         }

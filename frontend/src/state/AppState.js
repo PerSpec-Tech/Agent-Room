@@ -11,9 +11,11 @@ export const AppState = {
   activeTool: 'wall',
   simStatus: 'idle',
   agents: [],
+  blocked: [],       // retired agents, frozen where they gave up
   agentCount: 50,
-  speed: 1,
-  stats: { elapsed: 0, remaining: 0, evacuated: 0 },
+  speed: 4,          // fixed playback rate — no UI control
+
+  stats: { elapsed: 0, remaining: 0, evacuated: 0, stranded: 0 },
   totalAgents: 0,
   completionTime: null,
   hoverCell: null,
@@ -37,7 +39,7 @@ export const AppState = {
   clearGrid() {
     this.grid           = makeEmptyGrid();
     this.agents         = [];
-    this.stats          = { elapsed: 0, remaining: 0, evacuated: 0 };
+    this.stats          = { elapsed: 0, remaining: 0, evacuated: 0, stranded: 0 };
     this.simStatus      = 'idle';
     this.totalAgents    = 0;
     this.completionTime = null;
@@ -55,6 +57,47 @@ export const AppState = {
     if (!this._undoStack.length) return false;
     this.grid = this._undoStack.pop();
     return true;
+  },
+
+  /**
+   * Count of enclosed floor cells — the walkable area agents actually spawn in.
+   * Mirrors the backend's exterior flood-fill: walls, obstacles and exits are
+   * all barriers, so anything reachable from the plan border is "outside".
+   */
+  enclosedFloorCells() {
+    const rows = GRID_ROWS, cols = GRID_COLS;
+    const isFloor = (r, c) => this.grid[r][c] === CELL.EMPTY;
+    const outside = new Uint8Array(rows * cols);
+    const queue = [];
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (r === 0 || r === rows - 1 || c === 0 || c === cols - 1) {
+          if (isFloor(r, c) && !outside[r * cols + c]) {
+            outside[r * cols + c] = 1;
+            queue.push(r, c);
+          }
+        }
+      }
+    }
+    for (let i = 0; i < queue.length; i += 2) {
+      const r = queue[i], c = queue[i + 1];
+      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const nr = r + dr, nc = c + dc;
+        if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+        if (outside[nr * cols + nc] || !isFloor(nr, nc)) continue;
+        outside[nr * cols + nc] = 1;
+        queue.push(nr, nc);
+      }
+    }
+
+    let n = 0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (isFloor(r, c) && !outside[r * cols + c]) n++;
+      }
+    }
+    return n;
   },
 
   toJSON() {

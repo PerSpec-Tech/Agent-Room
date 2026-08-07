@@ -9,8 +9,9 @@ from typing import Optional
 class SimState:
     sim: Optional[object] = None   # simulation.social_force.Simulation
     running: bool          = False
-    speed: float           = 1.0   # steps-per-frame multiplier
+    speed: float           = 4.0   # steps-per-frame multiplier (UI is fixed at 4×)
     agent_count: int       = 50
+    groups: list           = field(default_factory=list)  # scenario groups, kept for reset
     _grid_data: Optional[dict] = field(default=None, repr=False)  # stored for reset
 
     def store_grid(self, data: dict) -> None:
@@ -23,7 +24,7 @@ class SimState:
         from simulation.grid import Grid
         from simulation.social_force import Simulation
         grid = Grid.from_dict(self._grid_data)
-        self.sim = Simulation(grid, agent_count=self.agent_count)
+        self.sim = Simulation(grid, agent_count=self.agent_count, groups=self.groups)
         self.running = False
 
 

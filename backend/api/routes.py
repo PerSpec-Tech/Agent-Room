@@ -27,6 +27,7 @@ async def submit_grid(payload: GridPayload):
         raise HTTPException(status_code=400, detail="No exit cells placed. Add at least one exit (green).")
 
     state.agent_count = payload.agentCount
+    state.groups      = payload.groups
     state.store_grid({"rows": payload.rows, "cols": payload.cols, "cells": payload.cells})
     state.sim     = Simulation(grid, agent_count=payload.agentCount, groups=payload.groups)
     state.running = False

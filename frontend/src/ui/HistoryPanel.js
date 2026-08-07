@@ -25,7 +25,7 @@ export class HistoryPanel {
 
   /**
    * Auto-save a completed simulation run as a SIM card.
-   * thumb: data URL from renderer.getHeatmapThumbnail(), or null.
+   * thumb: data URL from renderer.getCanvasThumbnail(), or null.
    */
   addSimCard(name, cells, thumb) {
     const now = new Date();

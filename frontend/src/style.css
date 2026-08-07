@@ -397,6 +397,8 @@ body[data-stage="draw"] #empty-state.hidden { display: none; }
 .status-paused  { color: var(--amber); }
 .status-done    { color: var(--gold); font-weight: 600; }
 .status-idle    { color: var(--text-3); }
+/* Occupants whose body could not fit through any route out */
+.status-stranded { color: #f97316; font-weight: 600; }
 
 /* ═══════════════════════════════════════════════════════════
    CANVAS AREA
@@ -630,26 +632,17 @@ body[data-stage="scenario"] #sim-canvas { cursor: default; }
   50%       { box-shadow: 0 0 0 7px rgba(245,158,11,0); }
 }
 
-/* Speed pills */
-.speed-pills { display: flex; gap: 3px; }
-
-.speed-pill {
-  min-width: 34px;
-  padding: 5px 4px;
+/* Fixed playback speed badge */
+.speed-badge {
+  padding: 4px 10px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 999px;
   color: var(--text-2);
   font-size: 11px;
   font-weight: 500;
-  text-align: center;
-  transition: all 0.12s;
-}
-.speed-pill:hover { border-color: var(--border-hi); color: var(--text); }
-.speed-pill.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -686,11 +679,31 @@ body[data-stage="scenario"] #sim-canvas { cursor: default; }
 }
 .ai-label .ai-spark { font-size: 14px; }
 
+.preset-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.preset-hint {
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--emerald);
+}
+
 .preset-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .preset-chip {
@@ -708,6 +721,45 @@ body[data-stage="scenario"] #sim-canvas { cursor: default; }
   color: var(--amber);
   background: var(--amber-dim);
 }
+
+/* Occupancy readout — floor area, density, packing */
+.occupancy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 10px;
+  color: var(--text-2);
+}
+.occ-figure { font-variant-numeric: tabular-nums; font-weight: 600; }
+.occ-sep    { color: var(--text-3); }
+.occ-note   { flex-basis: 100%; font-weight: 500; }
+
+.occ-ok    .occ-note { color: var(--emerald); }
+.occ-busy  .occ-note { color: var(--amber); }
+.occ-tight { border-color: rgba(249,115,22,0.45); }
+.occ-tight .occ-note { color: #f97316; }
+.occ-over  { border-color: rgba(239,68,68,0.55); background: rgba(239,68,68,0.08); }
+.occ-over  .occ-note { color: #ef4444; }
+
+/* Research citation markers on group rows */
+.cite-mark {
+  margin-left: 3px;
+  font-size: 9px;
+  color: var(--text-3);
+  vertical-align: super;
+}
+.cite-note {
+  margin-top: 6px;
+  font-size: 9px;
+  color: var(--text-3);
+}
+.group-table tbody tr[title] { cursor: help; }
 
 .scenario-textarea {
   width: 100%;

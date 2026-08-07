@@ -110,15 +110,16 @@ FastAPI (Python)
 F_total = F_drive + Σ F_agent_repulsion + Σ F_wall_repulsion
 ```
 
-- **Driving** — `mass × (v_desired − v_actual) / τ`
-- **Agent repulsion** — `A_soc × exp((r_sum − dist) / B_soc)`
+- **Floor field** — Eikonal equation `|∇T| = 1/F` solved by Fast Sweeping, giving geodesic (diagonal) routes to the nearest exit rather than the four axis-aligned directions a BFS can express; sampled bilinearly between cell centres
+- **Driving** — `mass × (v_pref − v_actual) / τ`, with `v_pref`, `τ` and body radius taken per agent from its group's movement profile
+- **Agent repulsion** — `A_soc × exp((r_i + r_j − dist) / B_soc)`, weighted by Helbing's anisotropy factor so agents react to what is in front of them
 - **Wall repulsion** — bilinear-interpolated EDT gradient; agents are hard-clamped clear of walls after integration
 - **Integration** — Euler, dt = 0.05 s; velocity capped at 3.0 cells/s
-- **Exit detection** — agent removed within 1.2 cells of any exit centre
+- **Exit detection** — an agent is removed only once it is genuinely outside the enclosure and clear of the doorway, so paths run out through the opening
 
 ### LLM scenario engine
 
-`POST /api/scenario/parse` sends the description to Claude with a system prompt specifying the exact JSON schema, and returns `{ context, event, panic_level, interpretation, suggested_agents, suggested_speed, groups[] }`. Fractions are normalised server-side to sum to 1.0, and the frontend auto-fills the agent count and matching speed pill.
+`POST /api/scenario/parse` sends the description to Claude with a system prompt listing the movement profiles from `profiles.json`, and returns `{ context, event, panic_level, interpretation, suggested_agents, groups[] }`. Claude picks a profile id per group (`ambulatory_slow`, `mobility_impaired`, `panic_high`, …), which the server expands into concrete `desired_speed` / `tau` / `radius`. Fractions are normalised server-side to sum to 1.0, and the frontend auto-fills the agent count.
 
 ### REST API
 

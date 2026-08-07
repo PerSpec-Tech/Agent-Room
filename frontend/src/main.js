@@ -2,7 +2,7 @@ import { AppState } from './state/AppState.js';
 import { Renderer }    from './canvas/Renderer.js';
 import { GridEditor }  from './canvas/GridEditor.js';
 import { Toolbar }     from './ui/Toolbar.js';
-import { ControlPanel } from './ui/ControlPanel.js';
+import { ControlPanel, GROUP_COLORS } from './ui/ControlPanel.js';
 import { StatsPanel }  from './ui/StatsPanel.js';
 import { HistoryPanel } from './ui/HistoryPanel.js';
 import { SimSocket }   from './network/SimSocket.js';
@@ -11,6 +11,9 @@ import {
   initCellSize,
   GRID_COLS, GRID_ROWS, CELL_SIZE, CELL, CELL_COLOR,
 } from './config.js';
+
+// Playback speed is fixed — the simulation always runs at 4×.
+const SIM_SPEED = 4;
 
 // ── Boot sequence ─────────────────────────────────────────────────────────────
 initCellSize();
@@ -181,9 +184,6 @@ function enterDraw() {
   initCellSize();
   renderer.resize();
   redraw();
-
-  // Speed pills (reused across stages)
-  renderSpeedPills();
 }
 
 // Back button: draw ← scenario
@@ -217,9 +217,9 @@ function enterScenario() {
   // Snapshot canvas as static preview is handled by CSS filter — no extra work needed.
   if (!controls) {
     controls = new ControlPanel(document.getElementById('scenario-panel'), {
-      onSubmit:      submitGrid,
-      onAnalyse:     runAnalyse,
-      onSpeedChange: (v) => post('/api/sim/speed', { value: v }).catch(() => {}),
+      onSubmit:          submitGrid,
+      onAnalyse:         runAnalyse,
+      onScenarioChange:  redraw,   // preset applied — no LLM round trip
     });
   } else {
     controls.refresh();
@@ -232,17 +232,19 @@ async function runAnalyse(desc) {
   AppState.scenarioGroups = res.groups ?? [];
   AppState.scenarioMeta   = { context: res.context, event: res.event, panic_level: res.panic_level, interpretation: res.interpretation };
   AppState.agentCount     = res.suggested_agents ?? AppState.agentCount;
-  AppState.speed          = res.suggested_speed  ?? AppState.speed;
-  await post('/api/sim/speed', { value: AppState.speed }).catch(() => {});
+  // Playback rate is locked to SIM_SPEED; the response carries no speed field.
+  // Group kinematics (desired_speed / tau / radius) ride along in res.groups
+  // and are passed straight through to /api/grid.
   controls.updateScenario();
   redraw();
 }
 
 async function submitGrid() {
   try {
-    renderer.clearHeatmapData();
+    renderer.clearRunData();
     resetLocalState();
     const data = await post('/api/grid', AppState.toJSON());
+    await post('/api/sim/speed', { value: SIM_SPEED }).catch(() => {});
     AppState.totalAgents    = data.agents;
     AppState.agents         = data.snapshot?.agents ?? [];
     AppState.stats = {
@@ -287,7 +289,7 @@ document.getElementById('btn-playpause').addEventListener('click', async () => {
       AppState.simStatus = 'paused';
     } else if (s === 'done') {
       await post('/api/sim/reset');
-      renderer.clearHeatmapData();
+      renderer.clearRunData();
       resetLocalState();
       await post('/api/sim/start');
       AppState.simStatus = 'running';
@@ -303,7 +305,7 @@ document.getElementById('btn-playpause').addEventListener('click', async () => {
 document.getElementById('btn-reset').addEventListener('click', async () => {
   try {
     await post('/api/sim/reset');
-    renderer.clearHeatmapData();
+    renderer.clearRunData();
     resetLocalState();
     redraw();
   } catch (_) {}
@@ -323,31 +325,6 @@ document.getElementById('btn-png').addEventListener('click', () => {
 document.getElementById('btn-svg').addEventListener('click', () => {
   downloadBlob(buildSVG(), 'simulation.svg', 'image/svg+xml');
 });
-
-// ── Speed pills ───────────────────────────────────────────────
-const SPEED_PRESETS = [
-  { label: '¼×', value: 0.25 },
-  { label: '½×', value: 0.5  },
-  { label: '1×', value: 1    },
-  { label: '2×', value: 2    },
-  { label: '4×', value: 4    },
-];
-
-function renderSpeedPills() {
-  const container = document.getElementById('speed-pills');
-  if (!container) return;
-  container.innerHTML = SPEED_PRESETS.map(p =>
-    `<button class="speed-pill${AppState.speed === p.value ? ' active' : ''}" data-speed="${p.value}">${p.label}</button>`
-  ).join('');
-  container.querySelectorAll('.speed-pill').forEach(btn => {
-    btn.addEventListener('click', () => {
-      container.querySelectorAll('.speed-pill').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      AppState.speed = parseFloat(btn.dataset.speed);
-      post('/api/sim/speed', { value: AppState.speed }).catch(() => {});
-    });
-  });
-}
 
 // ── WebSocket frame handler ───────────────────────────────────
 let _completeFired = false;
@@ -378,12 +355,12 @@ function autoSaveSimCard() {
     ? `${meta.context ?? ''} ${meta.event ?? ''}`.trim() || 'Run'
     : 'Run';
   const label = `${name} · ${AppState.totalAgents} agents`;
-  const thumb = renderer.getHeatmapThumbnail?.() ?? null;
+  const thumb = renderer.getCanvasThumbnail?.() ?? null;
   historyPanel.addSimCard(label, AppState.grid.map(r => [...r]), thumb);
 }
 
 function restoreLayout(cells) {
-  renderer.clearHeatmapData();
+  renderer.clearRunData();
   resetLocalState();
   AppState.clearGrid();
   for (let r = 0; r < GRID_ROWS && r < cells.length; r++) {
@@ -432,8 +409,9 @@ async function post(path, body = null) {
 function resetLocalState() {
   AppState.simStatus      = 'idle';
   AppState.agents         = [];
+  AppState.blocked        = [];
   AppState.completionTime = null;
-  AppState.stats          = { elapsed: 0, remaining: 0, evacuated: 0 };
+  AppState.stats          = { elapsed: 0, remaining: 0, evacuated: 0, stranded: 0 };
   _completeFired          = false;
 }
 
@@ -441,7 +419,6 @@ function buildSVG() {
   const S = CELL_SIZE;
   const W = GRID_COLS * S;
   const H = GRID_ROWS * S;
-  const acc = renderer.getAccumData();
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`,
     `<rect width="${W}" height="${H}" fill="${CELL_COLOR[CELL.EMPTY]}"/>`,
@@ -453,17 +430,20 @@ function buildSVG() {
       parts.push(`<rect x="${c*S}" y="${r*S}" width="${S}" height="${S}" fill="${CELL_COLOR[type] ?? CELL_COLOR[CELL.EMPTY]}"/>`);
     }
   }
-  if (acc && acc.max > 0) {
-    for (let r = 0; r < GRID_ROWS; r++) {
-      for (let c = 0; c < GRID_COLS; c++) {
-        const d = acc.buf[r * GRID_COLS + c];
-        if (!d) continue;
-        const t     = Math.sqrt(d / acc.max);
-        const hue   = Math.round(55 * (1 - t));
-        const alpha = (0.22 + t * 0.68).toFixed(2);
-        parts.push(`<rect x="${c*S}" y="${r*S}" width="${S}" height="${S}" fill="hsl(${hue},100%,48%)" opacity="${alpha}"/>`);
+  const data = renderer.getTrailData();
+  if (data) {
+    const lw = Math.max(1, S * 0.085).toFixed(2);
+    parts.push(`<g fill="none" stroke-width="${lw}" stroke-linecap="round" stroke-linejoin="round" opacity="${data.alpha.toFixed(2)}">`);
+    for (const t of data.trails) {
+      if (t.pts.length < 4) continue;
+      const pts = [];
+      for (let i = 0; i < t.pts.length; i += 2) {
+        pts.push(`${(t.pts[i] * S + S / 2).toFixed(1)},${(t.pts[i+1] * S + S / 2).toFixed(1)}`);
       }
+      const color = GROUP_COLORS[(t.g ?? 0) % GROUP_COLORS.length];
+      parts.push(`<polyline points="${pts.join(' ')}" stroke="${color}"/>`);
     }
+    parts.push('</g>');
   }
   parts.push('</svg>');
   return parts.join('\n');
