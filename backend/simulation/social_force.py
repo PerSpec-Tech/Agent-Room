@@ -57,6 +57,11 @@ STRANDED_TICKS    = 200    # flagged-unable: ticks without progress before retir
 HARD_STALL_TICKS  = 1200   # length of the net-progress window (~60 s)
 PROGRESS_EPS      = 0.25   # net closing on an exit that counts as progress
 KICK_EVERY        = 300    # ticks between rescue nudges while not progressing (~15 s)
+# An individual standing still proves nothing on its own — at the back of a
+# queue that is exactly what evacuating looks like. Nobody is written off while
+# the plan is still delivering people to safety; only once the exits themselves
+# have gone quiet for this long does a stalled agent count as going nowhere.
+STALL_GRACE       = 45.0   # s since the last successful evacuation
 SIM_MAX_TIME      = 600.0  # s  absolute backstop so a run always terminates
 
 A_WALL        = 20.0    # N   wall repulsion — must dominate agent-agent push near walls
@@ -121,6 +126,7 @@ class Simulation:
         # Retired agents are kept, not discarded: where an evacuation leaves
         # people behind is the most important thing a plan can tell you.
         self.retired: list[Agent] = []
+        self._last_evac  = 0.0   # sim time of the most recent evacuation
         self.speed_scale = speed_scale
         self._reach_cache: dict = {}
         self._next_id    = 0
@@ -587,16 +593,19 @@ class Simulation:
 
             if self._has_evacuated(ag):
                 self.evacuated += 1
+                self._last_evac = self.elapsed
             elif ag.stranded and ag.settle_ticks >= STRANDED_TICKS:
                 # Body too wide for any route out. It has walked to the
                 # blockage and settled against it — a determinate result.
                 self.stranded += 1
                 ag.reason = 'stranded'
                 self.retired.append(ag)
-            elif give_up or self.elapsed >= SIM_MAX_TIME:
-                # Fits somewhere, but made no headway for a whole window. This
-                # is the simulation giving up, not a physical outcome — see
-                # `reason` handling in the UI.
+            elif ((give_up and self.elapsed - self._last_evac >= STALL_GRACE)
+                  or self.elapsed >= SIM_MAX_TIME):
+                # Made no headway for a whole window *and* the exits have gone
+                # quiet, so the plan really has stopped moving people. Without
+                # the second test this fires on anyone at the back of a long
+                # queue, who is standing still for exactly the right reason.
                 self.timed_out += 1
                 ag.reason = 'unresolved'
                 self.retired.append(ag)
