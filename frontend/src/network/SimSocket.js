@@ -28,6 +28,9 @@ export class SimSocket {
       AppState.stats.stranded  = snap.stranded ?? 0;
       AppState.stats.timedOut  = snap.timedOut ?? 0;
       AppState.blocked         = snap.blocked ?? [];
+      AppState.stats.waiting     = snap.waiting ?? 0;
+      AppState.stats.preMovement = snap.preMovement ?? 0;
+      AppState.stats.phase       = snap.phase ?? 'evacuating';
 
       if (snap.done && AppState.simStatus === 'running') {
         AppState.simStatus      = 'done';

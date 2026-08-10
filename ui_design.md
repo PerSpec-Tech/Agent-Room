@@ -99,7 +99,6 @@ Only one view has `opacity: 1; pointer-events: auto` at a time. Transitions: `op
 │     Draw a space · Describe a crowd · Watch it unfold       │
 │                                                             │
 │               [ →  Begin Designing  ]                       │
-│               [ ⬆  Upload Floor Plan (DXF) ]               │
 │                                                             │
 │  ─────────────────────────────────────────────────────────  │
 │  Social Force Model  ·  LLM scenario engine  ·  Live heatmap│
@@ -111,9 +110,7 @@ Only one view has `opacity: 1; pointer-events: auto` at a time. Transitions: `op
 - Animated hero: a `<canvas>` or pure CSS keyframe dots floating slowly — uses existing SFM aesthetic without running the full simulation
 - Brand mark top-left: `▣ Agent·Room` — monospaced dot + name
 - Tagline: single bold headline (40px), muted subhead (18px), centered
-- Two buttons centered, stacked vertically, 12px gap:
-  - Primary: filled blue `→ Begin Designing` (180px wide, 44px tall)
-  - Secondary: outlined `⬆ Upload Floor Plan`
+- Single primary button, centered: filled blue `→ Begin Designing` (180px wide, 44px tall)
 - Footer strip: 3 feature chips separated by `·` in `--text-3`
 - Entry animation: headline fades in at 0ms, subhead at 100ms, buttons at 200ms, footer at 300ms (CSS `animation-delay`)
 
@@ -131,7 +128,7 @@ Only one view has `opacity: 1; pointer-events: auto` at a time. Transitions: `op
 │  │ ◦│  │                                                  │ │
 │  │ ━│  │                                                  │ │
 │  │ □│  │          FULL CANVAS (95% of height)             │ │
-│  │ ◈│  │          (white background / DXF plan)           │ │
+│  │ ◈│  │          (white background)                      │ │
 │  │  │  │                                                  │ │
 │  │──│  │                                                  │ │
 │  │⬆ │  │                                                  │ │
@@ -146,7 +143,6 @@ Only one view has `opacity: 1; pointer-events: auto` at a time. Transitions: `op
   - Background: `--surface-1` with `--border` border, 8px border-radius, 8px padding
   - Tool buttons: 36×36px, icon-only, tooltip on hover
   - Active: `--accent-dim` background + `--accent` icon colour
-  - Divider line between tools and DXF upload icon
 - Canvas: fills remaining space with `CANVAS_PAD = 24px` breathing room; white background (`#ffffff`)
 - **Bottom action bar** — `position: absolute; bottom: 16px; right: 16px; display: flex; gap: 8px`
   - `+ Save Layout` — secondary outlined button
@@ -528,7 +524,6 @@ When simulation reaches `done`, the elapsed-time stat briefly scales up:
     <p class="landing-sub">Draw a space · Describe a crowd · Watch the evacuation unfold</p>
     <div class="landing-actions">
       <button id="btn-begin" class="btn-primary btn-lg">→ Begin Designing</button>
-      <button id="btn-upload-dxf" class="btn-secondary btn-lg">⬆ Upload Floor Plan</button>
     </div>
   </div>
   <div class="landing-footer">
@@ -542,18 +537,6 @@ When simulation reaches `done`, the elapsed-time stat briefly scales up:
 ```
 
 **Landing canvas animation:** Renders 12–20 dots at random positions moving slowly toward a bottom-right "exit point". Each dot wraps around when it exits. Uses `requestAnimationFrame` but only during landing view; paused/cancelled when switching views. Dots are `rgba(59,127,255,0.5)` circles, radius 3px, speed 0.2px/frame.
-
----
-
-## 8. DXF Upload Flow (from Landing)
-
-When the user clicks "Upload Floor Plan" on the landing page:
-1. File input opens immediately (no intermediate screen)
-2. Uploading state: landing page dims, a spinner overlay appears ("Parsing floor plan…")
-3. Success: transition directly to **Draw** view with the DXF grid loaded; exit callout visible in tool pill
-4. Error: toast notification at bottom of landing page ("Failed to parse DXF — check the file is a clean CAD export"); landing stays visible
-
-This avoids making the user navigate to Draw mode first then upload — it collapses two steps into one.
 
 ---
 
@@ -714,7 +697,7 @@ The single `Continue →` button is replaced by two CTAs at the bottom-right of 
 
 **"⬇ Export Comparison"** — downloads a side-by-side PNG with both post-completion heatmaps and the summary text beneath.
 
-**Canvas sizing.** `CELL_SIZE` in compare mode = `Math.floor((availWidth / 2 - 1) / GRID_COLS)`. Both canvases use the same cell size. Minimum 6px/cell (smaller plans will be fine; very large DXF plans may be tight — acceptable tradeoff for now).
+**Canvas sizing.** `CELL_SIZE` in compare mode = `Math.floor((availWidth / 2 - 1) / GRID_COLS)`. Both canvases use the same cell size. Minimum 6px/cell (smaller plans will be fine; very large plans may be tight — acceptable tradeoff for now).
 
 ---
 
@@ -779,7 +762,6 @@ Frontend-only except Step M (one backend change: slot routing).
 | **G** | Simulate view (View 4) — bottom control bar, stats in header | `index.html`, `ControlPanel.js`, `StatsPanel.js`, `style.css` |
 | **H** | History panel in simulate view right column | `HistoryPanel.js`, `index.html`, `style.css` |
 | **I** | Continue gating — "Single Simulation" disabled without an exit cell | `main.js` |
-| **J** | DXF upload from landing page (collapses two-step into one) | `LandingView.js`, `main.js` |
 | **K** | Completion stat flash animation | `StatsPanel.js`, `style.css` |
 
 ### Phase 2 — Comparison pipeline
@@ -801,7 +783,310 @@ Estimated effort: Phase 1 — 8–10 hours. Phase 2 — 5–7 hours. Total: ~15 
 
 ---
 
-## 12. What Is NOT Changing
+## 13. Pre-movement Delay
+
+### Why it matters
+
+Real evacuation time is `detection + alarm + pre-movement + travel`. The engine
+currently models **only travel**, and in most buildings pre-movement is the
+*dominant* term — people finish a sentence, save a file, gather a coat, look for a
+colleague. Reporting travel time alone understates clearance substantially, and it
+makes the numbers incomparable with any published guidance.
+
+It is also what makes an evacuation *look* real: a room does not empty uniformly.
+A few people leave immediately, a wave follows, and stragglers trail out.
+
+### Model
+
+**Log-normal per agent, sampled at spawn.** Log-normal is the standard choice in
+the literature and matters because the distribution is asymmetric — a long right
+tail of slow responders is exactly what drives the tail of the evacuation.
+
+```
+delay_i ~ LogNormal(median = t50, sigma = σ)     seconds
+```
+
+**Parameters live on the movement profile**, alongside speed and radius, because
+pre-movement is a property of *role and awareness*, not of body size — a
+wheelchair user in an office recognises an alarm at the same rate as a colleague;
+what differs is travel speed, which is already modelled separately.
+
+| Profile | median t50 | σ | Rationale |
+|---|---|---|---|
+| `staff_trained` | 10 s | 0.4 | Trained, expects to act, often initiates |
+| `ambulatory_fast` | 30 s | 0.6 | Alert adult, responds to a clear alarm |
+| `ambulatory_normal` | 45 s | 0.7 | Typical office/retail occupant |
+| `ambulatory_slow` | 60 s | 0.7 | Cautious, may seek assistance |
+| `mobility_impaired` | 75 s | 0.8 | Often waits for assistance |
+| `child` | 25 s | 0.5 | Follows an adult; short but led |
+| `panic_moderate` | 8 s | 0.5 | Already alerted |
+| `panic_high` | 3 s | 0.3 | Immediate flight |
+
+Indicative starting values in the spirit of PD 7974-6 / SFPE guidance, **not
+quoted code figures** — they belong in `profiles.json` with the same `sources[]`
+treatment as the movement figures, and must be editable.
+
+**Scenario-level modifier.** Alarm quality and building management shift everyone
+together. A single multiplier on the group's `t50` covers this:
+
+| Alarm / management | ×t50 |
+|---|---|
+| Live directive voice, trained staff | 0.6 |
+| Automatic voice message | 1.0 |
+| Bell / siren only | 1.6 |
+| Unfamiliar occupants, poor management | 2.0 |
+
+Exposed as a small dropdown in the scenario panel, defaulting to *automatic voice*.
+
+### Engine changes
+
+```python
+@dataclass
+class Agent:
+    ...
+    delay: float = 0.0      # s before this agent starts moving
+```
+
+In `Simulation.step()`, for agents with `self.elapsed < ag.delay`:
+
+1. **Zero the driving force** — no `v_pref` term. They stand still by intent.
+2. **Keep every other force.** They still occupy space and still repel and are
+   repelled. This is the whole point: a room full of people who have not yet
+   started moving is *already congested*, and that congestion is real.
+3. **Freeze the progress watchdog.** `window_ticks` must not accumulate while an
+   agent is legitimately waiting, or every slow responder is retired as
+   `unresolved` before it takes a step. **This is the one change that will break
+   things silently if missed.**
+4. **Suppress the stuck-kick** for waiting agents — they are not stuck.
+
+Reporting splits into three numbers, all of which the user needs:
+
+```
+pre-movement (90th pct)   62 s
+travel                   214 s
+total clearance          276 s
+```
+
+### UI treatment
+
+**Waiting agents must be visually distinct**, or the first minute looks broken.
+Render them at true body size but hollow with a thin ring and no direction arrow —
+present and occupying space, visibly not yet moving. As each agent's delay
+expires it fills in and starts moving, which produces a legible "wave" effect.
+
+**Phase indicator** in the stats bar, replacing nothing else:
+
+```
+● RESPONDING   38 waiting · 82 moving · 0 out
+● EVACUATING    0 waiting · 74 moving · 46 out
+● COMPLETE
+```
+
+**Delay distribution preview** in the scenario panel — a 60px-tall sparkline
+histogram under the group table showing when people will start, so the user sees
+the consequence of the alarm setting before running.
+
+```
+  starts
+   ▁▃▆█▇▅▃▂▁▁                    ▁
+   0        30       60       90     120 s
+```
+
+**Playback consideration.** At 4× a 60 s pre-movement is 15 s of watching very
+little. Rather than hiding it — it is genuinely informative — add a single ghost
+control `↦ Skip to first movement` that fast-steps the engine until the first
+agent starts. Iterating on a layout does not require watching people think.
+
+---
+
+## 14. Results View — Graphics First
+
+**Purpose:** answer "is this good?" without prose. The user should be able to read
+the outcome from shapes and numbers alone, with text only as a caption.
+
+**Principle:** every finding is **a graphic, a number, and at most six words**. No
+paragraphs, no generated prose, no emoji — purpose-drawn SVG line art in the same
+visual language as the tool icons (1.5px stroke, `currentColor`, 24–32px).
+
+### View 8 — Results
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ [✓ Draw] → [✓ Scenario] → [✓ Simulate] → [⑤ Results]                 │
+├────────────────────────────────┬─────────────────────────────────────┤
+│                                │   CLEARANCE                         │
+│                                │                                     │
+│                                │        276 s                        │
+│    ┌──────────────────────┐    │   ├──────────────┼──────────┤       │
+│    │                      │    │   0            150        276       │
+│    │   PROBLEM MAP        │    │   target 150 s      +126 s over     │
+│    │   plan + pins ①②③   │    │                                     │
+│    │                      │    │   ┌─────┐┌─────┐┌─────┐┌─────┐     │
+│    │                      │    │   │ ▤   ││  ⇉  ││ ◉   ││  ⊘  │     │
+│    └──────────────────────┘    │   │ 276 ││ 1.4 ││ 3.1 ││  4  │     │
+│                                │   │  s  ││ /s  ││ p/m²││ left│     │
+│    [ paths ][ congestion ]     │   └─────┘└─────┘└─────┘└─────┘     │
+│    [ problems ]  ← layer tabs  │                                     │
+│                                │   PROBLEMS                          │
+│                                │   ┌───┐ ①  east door                │
+│                                │   │▚▚▚│    68% of flow · 3.2 min    │
+│                                │   └───┘                             │
+│                                │   ┌───┐ ②  north door               │
+│                                │   │ ◫ │    0.9 m · 4 need 1.1 m     │
+│                                │   └───┘                             │
+│                                │   ┌───┐ ③  travel distance          │
+│                                │   │ ⟿ │    34 m · limit 18 m        │
+│                                │   └───┘                             │
+│                                │                                     │
+│                                │   RECOMMENDATIONS                   │
+│                                │   ┌───┐  add exit · west wall       │
+│                                │   │ ╫ │  ─────────────────────      │
+│                                │   └───┘                             │
+│                                │   ┌───┐  widen north door           │
+│                                │   │ ↔ │  0.9 m → 1.2 m              │
+│                                │   └───┘                             │
+│                                │   ┌───┐  shift obstruction left     │
+│                                │   │ ⇥ │  2.0 m                      │
+│                                │   └───┘                             │
+│                                │            [⬇ Export report]        │
+└────────────────────────────────┴─────────────────────────────────────┘
+```
+
+### A. Verdict bar — the one thing that must be readable at a glance
+
+A single horizontal bar. Fill runs green to the target tick, then red beyond.
+Target is a vertical rule with the number beneath; actual is the bar end.
+
+```
+      276 s                      ← 32px JetBrains Mono, colour = verdict
+ ┌──────────────┬──────────────┐
+ │██████████████│░░░░░░░░░░░░░░│  ← green to target, red overshoot
+ └──────────────┴──────────────┘
+ 0            150 s          276 s
+   target              +126 s over  ← 10px, --text-3
+```
+
+Under target the whole bar is emerald and the caption reads `74 s margin`.
+No sentence anywhere.
+
+**Where the target comes from — and honesty about it.** A dropdown of named bases,
+each showing its source, rather than a hardcoded number claiming to be "the"
+standard:
+
+| Basis | Target |
+|---|---|
+| Room clearance, assembly | 150 s |
+| Building clearance, assembly | 480 s |
+| Office / commercial | 300 s |
+| Custom | user value |
+
+The chosen basis and its source are printed on the exported report. **This bar is
+only honest once §13 lands** — guidance figures describe total evacuation, so
+comparing them against travel time alone flatters the result. Until pre-movement
+exists, label the bar `travel only` in `--text-3`.
+
+### B. Metric tiles
+
+Four fixed tiles, each `72×72px`: icon 24px, number 18px mono, label 9px.
+
+| Tile | Icon (SVG line art) | Value |
+|---|---|---|
+| Clearance | stacked horizontal bars draining | `276 s` |
+| Flow rate | three arrows converging through a gap | `1.4 /s` |
+| Peak density | five dots packed in a square | `3.1 p/m²` |
+| Left behind | circle with a diagonal strike | `4` |
+
+Tile border turns amber/red when its value crosses a threshold — colour carries
+the judgement so the number does not need a sentence.
+
+### C. Problem map — the primary graphic
+
+The plan thumbnail *is* the graphic. Numbered pins sit at problem locations, and
+hovering a pin highlights its row (and vice versa). Three layer tabs beneath swap
+what the map shows: **paths**, **congestion**, **problems**.
+
+Pins are numbered circles in the severity colour, with a leader line to the exact
+cell when the pin would otherwise overlap geometry.
+
+### D. Problem icons — a fixed visual vocabulary
+
+Seven line-art glyphs, each 32×32, drawn once as inline SVG:
+
+| Problem | Glyph |
+|---|---|
+| **Bottleneck** | two arrow bundles converging into a narrow slot between two bars |
+| **Opening too narrow** | a doorway with a width dimension arrow and a body circle overlapping the jambs |
+| **Travel distance** | a long dashed switchback path with an endpoint dot |
+| **Obstruction detour** | a rectangle with flow arrows bending around it |
+| **Unused exit** | a doorway with a single thin dashed arrow |
+| **Exit imbalance** | two doorways, one with a thick arrow, one with a hairline |
+| **Dead end** | a corridor stub with an arrow reflecting back |
+
+Caption format is rigid — **location, then the two numbers that prove it**:
+
+```
+①  east door        68% of flow · 3.2 min congested
+②  north door       0.9 m · 4 occupants need 1.1 m
+③  travel distance  34 m · limit 18 m
+```
+
+### E. Recommendation icons — show the action, not the problem
+
+| Recommendation | Glyph |
+|---|---|
+| **Add exit** | a wall run with a dashed gap and a `+` at the opening |
+| **Widen opening** | a doorway with outward arrows on both jambs |
+| **Move obstruction** | a rectangle with a directional arrow and a ghost outline at the target |
+| **Remove obstruction** | a rectangle with a diagonal strike |
+| **Rebalance exits** | two doorways with a curved arrow redistributing flow |
+
+Each row optionally expands to a **before/after plan fragment** — two 60×60
+thumbnails of just that part of the plan, the change highlighted in accent. That
+is the clearest possible way to say "shift the obstruction left" without words.
+
+### F. How findings are derived — deterministic, no LLM
+
+All of these are computable from data the engine already produces:
+
+| Finding | Rule |
+|---|---|
+| **Bottleneck** | local maxima of `volume × slowness` in the congestion field, above threshold; top 3 |
+| **Opening too narrow** | openings where `stranded` agents accumulated; report opening clear width vs the radii present |
+| **Travel distance** | max of the interior arrival field `T_in` over spawnable cells, converted to metres |
+| **Exit imbalance** | per-exit evacuation counts; flag if `max/min > 3` or any exit carries < 5% |
+| **Unused exit** | per-exit count ≈ 0 |
+| **Obstruction detour** | ratio of geodesic to straight-line distance; attribute to the nearest obstacle |
+
+Recommendations map mechanically from findings — bottleneck → widen or add exit
+on the opposite wall; travel distance → add exit nearest the worst cell;
+detour → move or remove the obstruction.
+
+**Location naming** is deterministic: classify a cell into a 3×3 zone of the plan
+bounding box (`north-west`, `east`, `centre`…), and if it sits on the envelope,
+name the wall (`east wall`). That yields exactly the phrasing wanted —
+"bottleneck on the east wall" — with no language model involved.
+
+**One thing the engine does not record yet:** per-exit evacuation counts. Needed
+for exit imbalance and unused-exit findings. Small addition — attribute each
+evacuation to the nearest exit cell at removal.
+
+### G. Severity and ordering
+
+Three levels drive every colour on the view — `--rose` critical, `--amber`
+caution, `--emerald` pass. Problems sort by severity then by number of occupants
+affected, and only the **top five** are shown. A long list is a wall of text by
+another name; five findings with graphics is a report.
+
+### H. Export
+
+`⬇ Export report` produces one page: plan, path plot, congestion map, verdict bar,
+the problem and recommendation rows with their glyphs, and a fixed **limitations**
+block stating what is not modelled (smoke, crush, stairs, wayfinding) and the
+target basis used. That block is what makes the export safe to send to a client.
+
+---
+
+## 15. What Is NOT Changing
 
 - Backend simulation engine — untouched
 - REST API structure — unchanged (only `?slot=` param added in Phase 2)

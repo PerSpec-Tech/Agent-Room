@@ -14,8 +14,10 @@ export const AppState = {
   blocked: [],       // retired agents, frozen where they gave up
   agentCount: 50,
   speed: 4,          // fixed playback rate — no UI control
+  alarm: 'voice_auto',   // warning system quality — scales pre-movement
 
-  stats: { elapsed: 0, remaining: 0, evacuated: 0, stranded: 0 },
+  stats: { elapsed: 0, remaining: 0, evacuated: 0, stranded: 0, timedOut: 0,
+           waiting: 0, preMovement: 0, phase: 'responding' },
   totalAgents: 0,
   completionTime: null,
   hoverCell: null,
@@ -24,9 +26,6 @@ export const AppState = {
   scenarioGroups: null,
   scenarioMeta: null,
   scenarioDescription: '',
-
-  // DXF
-  dxfMeta: null,
 
   // Undo stack (array of grid snapshots, newest last)
   _undoStack: [],
@@ -39,7 +38,8 @@ export const AppState = {
   clearGrid() {
     this.grid           = makeEmptyGrid();
     this.agents         = [];
-    this.stats          = { elapsed: 0, remaining: 0, evacuated: 0, stranded: 0 };
+    this.stats          = { elapsed: 0, remaining: 0, evacuated: 0, stranded: 0, timedOut: 0,
+                            waiting: 0, preMovement: 0, phase: 'responding' };
     this.simStatus      = 'idle';
     this.totalAgents    = 0;
     this.completionTime = null;
@@ -101,7 +101,10 @@ export const AppState = {
   },
 
   toJSON() {
-    const base = { rows: GRID_ROWS, cols: GRID_COLS, cells: this.grid, agentCount: this.agentCount };
+    const base = {
+      rows: GRID_ROWS, cols: GRID_COLS, cells: this.grid,
+      agentCount: this.agentCount, alarm: this.alarm,
+    };
     if (this.scenarioGroups?.length) base.groups = this.scenarioGroups;
     return base;
   },

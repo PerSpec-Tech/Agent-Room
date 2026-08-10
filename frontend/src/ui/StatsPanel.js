@@ -22,9 +22,14 @@ export class StatsPanel {
       const rate = AppState.completionTime > 0
         ? (evacuated / AppState.completionTime).toFixed(1)
         : '—';
+      const pre = AppState.stats.preMovement ?? 0;
+      const preStat = pre > 0
+        ? `<span class="stat" title="90th-percentile pre-movement delay — reaction before travel"><span class="stat-label">Pre-move</span><span class="stat-value">${pre.toFixed(0)}s</span></span>`
+        : '';
       this.#el.innerHTML = `
         <span class="stat-dot done"></span>
         <span class="stat"><span class="stat-label">Cleared in</span><span class="stat-value status-done">${AppState.completionTime.toFixed(1)}s</span></span>
+        ${preStat}
         <span class="stat"><span class="stat-label">Evacuated</span><span class="stat-value">${evacuated}</span></span>
         ${strandedStat}
         <span class="stat"><span class="stat-label">Rate</span><span class="stat-value">${rate}/s</span></span>
@@ -38,9 +43,21 @@ export class StatsPanel {
       ? `${(evacuated / elapsed).toFixed(1)}/s`
       : '—';
 
+    // Pre-movement phase: while people are still reacting, "nothing happening"
+    // is the correct behaviour and needs saying so it doesn't read as a stall.
+    const { waiting, phase } = AppState.stats;
+    const waitingStat = waiting > 0
+      ? `<span class="stat" title="Occupants who have not yet reacted to the alarm"><span class="stat-label">Responding</span><span class="stat-value status-waiting">${waiting}</span></span>`
+      : '';
+    const phaseChip = status === 'running' || status === 'paused'
+      ? `<span class="phase-chip phase-${phase}">${phase}</span>`
+      : '';
+
     this.#el.innerHTML = `
       <span class="stat-dot ${status}"></span>
+      ${phaseChip}
       <span class="stat"><span class="stat-label">Time</span><span class="stat-value">${elapsed.toFixed(1)}s</span></span>
+      ${waitingStat}
       <span class="stat"><span class="stat-label">Remaining</span><span class="stat-value">${remainingLabel}</span></span>
       <span class="stat"><span class="stat-label">Evacuated</span><span class="stat-value">${evacuated}</span></span>
       ${strandedStat}

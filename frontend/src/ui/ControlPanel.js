@@ -5,6 +5,15 @@ import { CELL_METERS } from '../config.js';
 // real crowd is in crush territory well before that. Thresholds are on floor
 // *coverage* rather than persons/m² because coverage accounts for body size —
 // 100 wheelchairs and 100 children are not the same occupancy.
+// Warning system quality scales everyone's pre-movement together. Values match
+// profiles.ALARM_FACTORS on the backend.
+const ALARM_OPTIONS = [
+  { id: 'voice_directive', label: 'Live directive voice', mult: '0.6×' },
+  { id: 'voice_auto',      label: 'Automatic voice message', mult: '1.0×' },
+  { id: 'bell',            label: 'Bell / siren only', mult: '1.6×' },
+  { id: 'poor',            label: 'Unfamiliar occupants', mult: '2.0×' },
+];
+
 const DENSITY_BANDS = [
   { max: 0.25, cls: 'ok',    note: 'comfortable' },
   { max: 0.40, cls: 'busy',  note: 'dense but free-flowing' },
@@ -75,6 +84,23 @@ export class ControlPanel {
       </div>`;
   }
 
+  #alarmHTML() {
+    return `
+      <label class="alarm-row" title="Alarm system and building management shift every occupant's reaction time together">
+        <span class="alarm-label">Warning system</span>
+        <select id="alarm-select" class="alarm-select">
+          ${ALARM_OPTIONS.map(o =>
+            `<option value="${o.id}"${AppState.alarm === o.id ? ' selected' : ''}>${o.label} · ${o.mult}</option>`
+          ).join('')}
+        </select>
+      </label>`;
+  }
+
+  #attachAlarm() {
+    const sel = this.#container.querySelector('#alarm-select');
+    sel?.addEventListener('change', (e) => { AppState.alarm = e.target.value; });
+  }
+
   #refreshOccupancy() {
     const el = this.#container.querySelector('.occupancy');
     if (el) el.outerHTML = this.#occupancyHTML();
@@ -124,12 +150,14 @@ export class ControlPanel {
           <input id="agent-count" type="number" min="1" max="500" value="${AppState.agentCount}" />
         </label>
         ${this.#occupancyHTML()}
+        ${this.#alarmHTML()}
         <button id="btn-submit" class="submit-btn">→ Run Simulation</button>
       ` : ''}
     `;
 
     this.#attachEvents();
     this.#renderScenarioCard();
+    this.#attachAlarm();
   }
 
   // ── Scenario card ───────────────────────────────────────────────────────────
@@ -179,6 +207,7 @@ export class ControlPanel {
             <span class="stepper-unit">agents</span>
           </div>
           ${this.#occupancyHTML()}
+          ${this.#alarmHTML()}
           <div class="scenario-card-actions-row">
             <button class="scenario-clear-btn" id="btn-clear-scenario">✕ Clear</button>
             <button class="scenario-submit-btn" id="btn-submit">→ Run Simulation</button>

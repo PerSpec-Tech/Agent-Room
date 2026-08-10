@@ -21,8 +21,6 @@
       <h1 class="landing-headline">Draw a space.<br>Describe the crowd.<br>Watch it unfold.</h1>
       <div class="landing-actions">
         <button id="btn-begin" class="btn-primary btn-landing">→ Begin Designing</button>
-        <button id="btn-landing-dxf" class="btn-outline btn-landing">⬆ Upload Floor Plan</button>
-        <input type="file" id="landing-dxf-input" accept=".dxf" style="display:none" />
       </div>
     </div>
     <div class="landing-footer">
@@ -56,6 +54,9 @@
     <!-- Simulate stage: history sidebar -->
     <aside id="history-panel"></aside>
 
+    <!-- Results stage: findings + recommendations -->
+    <aside id="results-panel"></aside>
+
     <!-- Canvas — always in DOM, layout-shifted per stage -->
     <main id="canvas-area">
       <div id="canvas-wrap">
@@ -81,6 +82,14 @@
           <button id="btn-continue" class="btn-primary btn-sm" disabled>Set Scenario →</button>
         </div>
       </div>
+      <div id="results-actions" class="bar-section">
+        <div class="bar-left">
+          <button id="btn-back-sim" class="btn-ghost btn-sm">← Simulation</button>
+        </div>
+        <div class="bar-right">
+          <button id="btn-results-edit" class="btn-primary btn-sm">← Edit Plan</button>
+        </div>
+      </div>
       <div id="sim-controls" class="bar-section">
         <div class="bar-left">
           <button id="btn-playpause" class="btn-play">▶ Play</button>
@@ -92,6 +101,7 @@
           <span class="speed-badge" title="Playback speed is fixed at 4×">⏩ 4× speed</span>
         </div>
         <div class="bar-right">
+          <button id="btn-results" class="btn-primary btn-sm" hidden>View Results →</button>
           <button id="btn-back-draw" class="btn-ghost btn-sm">← Edit Plan</button>
         </div>
       </div>

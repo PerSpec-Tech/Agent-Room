@@ -63,6 +63,7 @@ export class Renderer {
   #trails = new Map();
   #field  = null;   // cached offscreen canvas of the blurred density field
   #pathLayer = null; // cached offscreen canvas of the final path lines
+  #pins = [];        // numbered problem markers from the results panel
 
   constructor(canvas) {
     this.#canvas = canvas;
@@ -70,7 +71,7 @@ export class Renderer {
     this.resize();
   }
 
-  /** O is re-read every call so DXF mode (RULER_SIZE=0) takes effect after resize(). */
+  /** Ruler offset, re-read every call so a resize takes effect immediately. */
   get #O() { return RULER_SIZE; }
 
   /** Call after CELL_SIZE or RULER_SIZE changes. */
@@ -80,6 +81,9 @@ export class Renderer {
     this.#canvas.height = GRID_ROWS * CELL_SIZE + this.#O;
     this.#invalidateLayers();   // both layers are rendered at canvas scale
   }
+
+  /** Numbered problem markers, shown alongside the finished plot. */
+  setPins(pins) { this.#pins = pins ?? []; }
 
   /** Drop all recorded paths (call on reset / new run). */
   clearRunData() {
@@ -105,8 +109,9 @@ export class Renderer {
     if (AppState.agents.length > 0 || this.#trails.size > 0) this.#updateTrails();
     // Stage guard: the finished plot belongs to Simulate, not on top of a plan
     // being re-edited in Draw.
+    const stage = document.body.dataset.stage;
     const finished = AppState.agents.length === 0 && this.#trails.size > 0
-      && document.body.dataset.stage === 'simulate';
+      && (stage === 'simulate' || stage === 'results');
     if (finished) this.#drawTrailField();   // soft, non-gridded density wash
     this.#drawGridLines();
     this.#drawHoverPreview();
@@ -119,6 +124,7 @@ export class Renderer {
     }
     // Drawn last so the people left behind are never hidden under a path line.
     if (finished || AppState.agents.length > 0) this.#drawBlocked();
+    if (finished) this.#drawPins();
     if (AppState.completionTime !== null && AppState.agents.length === 0 && AppState.stats.evacuated > 0) {
       this.#drawCompletionBanner();
     }
@@ -642,6 +648,25 @@ export class Renderer {
       const x     = ag.x * S + S / 2 + this.#O;
       const y     = ag.y * S + S / 2 + this.#O;
       const speed = Math.hypot(ag.vx, ag.vy);
+
+      // Still in pre-movement: present and taking up space, but not yet going
+      // anywhere. Drawn hollow so the first minute reads as "not started"
+      // rather than as a stalled simulation.
+      if (ag.w) {
+        const ring = hasGroups
+          ? GROUP_COLORS[(ag.group ?? 0) % GROUP_COLORS.length]
+          : 'rgba(120,130,145,0.9)';
+        ctx.fillStyle = 'rgba(150,160,175,0.13)';
+        ctx.beginPath();
+        ctx.arc(x, y, AR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = ring;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth   = Math.max(1, S * 0.06);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        continue;
+      }
       const fill  = this.#speedColor(speed);
       const ring  = hasGroups
         ? GROUP_COLORS[(ag.group ?? 0) % GROUP_COLORS.length]
@@ -710,6 +735,45 @@ export class Renderer {
       ctx.moveTo(x - k, y - k); ctx.lineTo(x + k, y + k);
       ctx.moveTo(x + k, y - k); ctx.lineTo(x - k, y + k);
       ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Numbered pins locating each finding on the plan. The map *is* the graphic —
+   * a spatial problem is best stated spatially, and the number ties it to its
+   * row in the results panel.
+   */
+  #drawPins() {
+    if (!this.#pins.length) return;
+    const ctx = this.#ctx;
+    const S   = CELL_SIZE;
+    const R   = Math.max(9, S * 0.55);
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const p of this.#pins) {
+      if (!p.cell) continue;
+      const x = p.cell[1] * S + S / 2 + this.#O;
+      const y = p.cell[0] * S + S / 2 + this.#O;
+      const col = p.sev === 'critical' ? '#ef4444' : '#f59e0b';
+
+      ctx.beginPath();
+      ctx.arc(x, y, R * 1.9, 0, Math.PI * 2);
+      ctx.fillStyle = p.sev === 'critical' ? 'rgba(239,68,68,0.14)' : 'rgba(245,158,11,0.14)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(x, y, R, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff';
+      ctx.font = `700 ${Math.round(R * 1.15)}px system-ui, sans-serif`;
+      ctx.fillText(String(p.n), x, y + 0.5);
     }
     ctx.restore();
   }

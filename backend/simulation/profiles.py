@@ -15,6 +15,18 @@ _DATA: Optional[dict] = None
 DEFAULT_SPEED  = 1.2
 DEFAULT_TAU    = 0.5
 DEFAULT_RADIUS = 0.4
+DEFAULT_PRE_MEDIAN = 45.0
+DEFAULT_PRE_SIGMA  = 0.7
+
+# Alarm system and building management shift everyone's pre-movement together,
+# independently of who they are. Multiplies each group's median.
+ALARM_FACTORS = {
+    "voice_directive": 0.6,   # live directive voice, trained staff on hand
+    "voice_auto":      1.0,   # automatic voice message  (default)
+    "bell":            1.6,   # bell / siren only
+    "poor":            2.0,   # unfamiliar occupants, poor management
+}
+DEFAULT_ALARM = "voice_auto"
 
 
 def _load() -> dict:
@@ -41,13 +53,19 @@ def get(pid: str) -> Optional[dict]:
     return _load().get("profiles", {}).get(str(pid or ""))
 
 
-def resolve(group: dict) -> dict:
+def resolve(group: dict, alarm: str = DEFAULT_ALARM) -> dict:
     """Fill a scenario group's kinematics from its named profile.
 
     An explicit desired_speed on the group wins over the profile's, so the LLM
     can still shade a group faster or slower than the stock archetype.
+
+    `alarm` scales pre-movement for every group together — it describes the
+    building's warning system, not the occupants.
     """
     p = get(group.get("profile", ""))
+    pre = (p or {}).get("pre_movement", {})
+    factor = ALARM_FACTORS.get(alarm, 1.0)
+
     if p:
         group.setdefault("label", p.get("label", "Occupants"))
         group["desired_speed"] = float(group.get("desired_speed", p["desired_speed"]))
@@ -61,4 +79,7 @@ def resolve(group: dict) -> dict:
         group["desired_speed"] = float(group.get("desired_speed", DEFAULT_SPEED))
         group["tau"]    = float(group.get("tau", DEFAULT_TAU))
         group["radius"] = float(group.get("radius", DEFAULT_RADIUS))
+
+    group["pre_median"] = float(pre.get("median_s", DEFAULT_PRE_MEDIAN)) * factor
+    group["pre_sigma"]  = float(pre.get("sigma", DEFAULT_PRE_SIGMA))
     return group

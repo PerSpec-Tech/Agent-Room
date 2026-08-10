@@ -1,6 +1,7 @@
 {
   "version": "1.0",
   "cell_meters": 0.5,
+  "note_pre_movement": "pre_movement is the delay before an occupant starts to move, sampled per agent from a log-normal distribution (median_s, sigma). Indicative values in the spirit of PD 7974-6 / SFPE pre-movement guidance; scale them with the scenario alarm setting rather than editing per profile. Total evacuation = pre-movement + travel.",
   "note": "All speed values are in cells/s. Multiply by cell_meters (0.5) to convert to real-world m/s. Radius is in cells. Tau (relaxation time) is in seconds.",
 
   "profiles": {
@@ -10,6 +11,7 @@
       "desired_speed": 1.2,
       "tau": 0.5,
       "radius": 0.5,
+      "pre_movement": { "median_s": 45, "sigma": 0.7 },
       "real_world_speed_ms": 0.60,
       "description": "Healthy adult occupant in a calm, ordered evacuation. Baseline for most building types.",
       "sources": [
@@ -23,6 +25,7 @@
       "desired_speed": 1.6,
       "tau": 0.45,
       "radius": 0.5,
+      "pre_movement": { "median_s": 30, "sigma": 0.6 },
       "real_world_speed_ms": 0.80,
       "description": "Physically fit adult or trained staff member. Higher urgency but no panic. Typical for office workers responding to a fire alarm.",
       "sources": [
@@ -36,6 +39,7 @@
       "desired_speed": 0.72,
       "tau": 0.65,
       "radius": 0.5,
+      "pre_movement": { "median_s": 60, "sigma": 0.7 },
       "real_world_speed_ms": 0.36,
       "description": "Older adult (65+) or anyone moving cautiously — e.g. hospital patient who is ambulatory but slow. Higher relaxation time reflects reduced agility.",
       "sources": [
@@ -50,6 +54,7 @@
       "desired_speed": 0.36,
       "tau": 0.9,
       "radius": 0.8,
+      "pre_movement": { "median_s": 75, "sigma": 0.8 },
       "real_world_speed_ms": 0.18,
       "description": "Wheelchair user, person on crutches, or non-ambulatory individual requiring assistance. Larger radius accounts for wheelchair width. Very slow in congested areas.",
       "sources": [
@@ -64,6 +69,7 @@
       "desired_speed": 0.88,
       "tau": 0.5,
       "radius": 0.4,
+      "pre_movement": { "median_s": 25, "sigma": 0.5 },
       "real_world_speed_ms": 0.44,
       "description": "School-age child. Shorter stride and smaller body radius. Speed is lower than adults but not as low as elderly; behaviour can be erratic under stress.",
       "sources": [
@@ -77,6 +83,7 @@
       "desired_speed": 2.0,
       "tau": 0.35,
       "radius": 0.5,
+      "pre_movement": { "median_s": 8, "sigma": 0.5 },
       "real_world_speed_ms": 1.00,
       "description": "Heightened urgency: fast walking or jogging, mild competitive behaviour, some pushing. Typical for a fire in a visible but not immediately life-threatening location.",
       "sources": [
@@ -90,6 +97,7 @@
       "desired_speed": 2.4,
       "tau": 0.25,
       "radius": 0.5,
+      "pre_movement": { "median_s": 3, "sigma": 0.3 },
       "real_world_speed_ms": 1.20,
       "description": "Extreme panic: running, aggressive pushing, herding effects. Arching and clogging at exits become pronounced. Use for mass-casualty events, sudden structural collapse, or active-threat scenarios.",
       "sources": [
@@ -103,6 +111,7 @@
       "desired_speed": 1.8,
       "tau": 0.4,
       "radius": 0.5,
+      "pre_movement": { "median_s": 10, "sigma": 0.4 },
       "real_world_speed_ms": 0.90,
       "description": "Emergency responder, security officer, or trained evacuation warden. Moves faster than the general population and with lower hesitation. May move against crowd flow to assist others.",
       "sources": [

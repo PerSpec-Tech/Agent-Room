@@ -62,6 +62,9 @@ KICK_EVERY        = 300    # ticks between rescue nudges while not progressing (
 # the plan is still delivering people to safety; only once the exits themselves
 # have gone quiet for this long does a stalled agent count as going nowhere.
 STALL_GRACE       = 45.0   # s since the last successful evacuation
+# A log-normal tail is unbounded; without a cap one unlucky sample can hold a
+# run open for the whole SIM_MAX_TIME while everyone else has long since left.
+PRE_MOVEMENT_CAP  = 300.0  # s  hard ceiling on any single agent's delay
 SIM_MAX_TIME      = 600.0  # s  absolute backstop so a run always terminates
 
 A_WALL        = 20.0    # N   wall repulsion — must dominate agent-agent push near walls
@@ -95,6 +98,8 @@ class Agent:
     window_ref: float = float('inf')  # geodesic time-to-exit at window start
     window_ticks: int = 0         # ticks elapsed in the current progress window
     reason: str = ''              # once retired: 'stranded' | 'unresolved'
+    delay: float = 0.0            # s of pre-movement before it starts moving
+    waiting: bool = True          # has not begun to move yet
 
     def to_dict(self) -> dict:
         # `u` is speed as a fraction of *this agent's own* preferred pace. Raw
@@ -112,11 +117,13 @@ class Agent:
             "group": self.group,
             "r":     round(self.radius, 3),   # cells — drawn at true body size
             "u":     round(min(1.0, u), 3),   # 1 = free-flowing, 0 = stopped
+            "w":     1 if self.waiting else 0,  # still in pre-movement
         }
 
 
 class Simulation:
-    def __init__(self, grid: Grid, agent_count: int, speed_scale: float = 1.0, groups: list = None):
+    def __init__(self, grid: Grid, agent_count: int, speed_scale: float = 1.0,
+                 groups: list = None, alarm: str = None):
         self.grid        = grid
         self.agents: list[Agent] = []
         self.elapsed     = 0.0
@@ -127,10 +134,23 @@ class Simulation:
         # people behind is the most important thing a plan can tell you.
         self.retired: list[Agent] = []
         self._last_evac  = 0.0   # sim time of the most recent evacuation
+        self._pre_p90    = 0.0   # 90th-percentile pre-movement delay (s)
+        self._first_move = None  # sim time the first agent started moving
+        self.exit_counts: dict = {}   # (r,c) of exit → how many left through it
+        # Congestion accumulators, per cell: how many agent-ticks passed through
+        # and the sum of their normalised speeds. Together these give the
+        # volume × slowness product the bottleneck finding needs.
+        self._occ_ticks: np.ndarray = None
+        self._occ_speed: np.ndarray = None
         self.speed_scale = speed_scale
         self._reach_cache: dict = {}
         self._next_id    = 0
-        self._groups     = [profiles.resolve(dict(g)) for g in (groups or [])]
+        # Re-resolved here (not trusted from the caller) so the alarm setting is
+        # applied exactly once — resolve() recomputes pre-movement from the
+        # profile every call, so a stale pre_median from an earlier resolve
+        # would otherwise silently win.
+        self.alarm       = alarm or profiles.DEFAULT_ALARM
+        self._groups     = [profiles.resolve(dict(g), self.alarm) for g in (groups or [])]
         self._outside    = self._exterior_cells()
         self._wall_dist  = self._precompute_wall_dist()   # cell-level, for spawn + field cost
         self._wall_grad  = self._precompute_wall_grad()
@@ -147,7 +167,11 @@ class Simulation:
             if not any((r + dr, c + dc) in self._outside
                        for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)))
         ]
+        self._occ_ticks = np.zeros((grid.rows, grid.cols), dtype=np.float64)
+        self._occ_speed = np.zeros((grid.rows, grid.cols), dtype=np.float64)
         self._spawn_agents(agent_count)
+        if self.agents:
+            self._pre_p90 = float(np.percentile([a.delay for a in self.agents], 90))
 
     # ── Setup ────────────────────────────────────────────────────────────────
 
@@ -406,6 +430,14 @@ class Simulation:
             # within a category too, so preferred speed gets a small spread —
             # without it a group advances as one rigid block.
             v = float(g.get('desired_speed', V_DESIRED)) * float(rng.normal(1.0, V_SPREAD))
+
+            # Pre-movement: log-normal, because the distribution is asymmetric —
+            # a long right tail of slow responders is what actually drives the
+            # tail of an evacuation. median_s already carries the alarm factor.
+            med = float(g.get('pre_median', profiles.DEFAULT_PRE_MEDIAN))
+            sig = float(g.get('pre_sigma',  profiles.DEFAULT_PRE_SIGMA))
+            delay = float(rng.lognormal(np.log(max(med, 1e-3)), sig)) if med > 0 else 0.0
+
             # Can a body this wide reach open ground at all on this plan?
             reachable = self._reachable_mask(radius)
             self.agents.append(Agent(
@@ -414,6 +446,8 @@ class Simulation:
                 tau=float(g.get('tau', TAU)),
                 radius=radius,
                 stranded=not bool(reachable[r, c]),
+                delay=min(delay, PRE_MOVEMENT_CAP),
+                waiting=delay > 0.0,
             ))
             self._next_id += 1
 
@@ -442,7 +476,16 @@ class Simulation:
         # the desired heading jump as an agent crosses a cell boundary, which
         # shows up as a kink in the path.
         dirs = sample_dirs(self.flow, pos[:, 0], pos[:, 1])   # (n,2) unit directions
-        force += MASS * (dirs * v_pref[:, np.newaxis] - vel) / tau_i[:, np.newaxis]
+
+        # Pre-movement: an agent that has not yet reacted has no *desired*
+        # velocity, so its driving force is toward standing still. Every other
+        # force still applies — it occupies space and is pushed by the people
+        # around it. A room full of occupants who have not started moving is
+        # already congested, and that congestion is real.
+        waiting = np.array([a.waiting for a in self.agents], dtype=bool)
+        drive_target = dirs * v_pref[:, np.newaxis]
+        drive_target[waiting] = 0.0
+        force += MASS * (drive_target - vel) / tau_i[:, np.newaxis]
 
         # ── Agent–agent repulsion (vectorised pairwise) ──────────────────────
         if n > 1:
@@ -556,6 +599,15 @@ class Simulation:
         cols_i = np.clip(np.rint(pos[:, 1]).astype(np.int32), 0, self.grid.cols - 1)
         to_go  = self._arrival[rows_i, cols_i]
 
+        # Congestion accumulation — only for agents actually trying to move, so
+        # a crowd standing through pre-movement is not scored as a bottleneck.
+        moving = ~waiting
+        if moving.any():
+            speeds = np.linalg.norm(vel[moving], axis=-1)
+            u_norm = np.clip(speeds / np.maximum(v_pref[moving], 1e-6), 0.0, 1.0)
+            np.add.at(self._occ_ticks, (rows_i[moving], cols_i[moving]), 1.0)
+            np.add.at(self._occ_speed, (rows_i[moving], cols_i[moving]), u_norm)
+
         # ── Write back & detect evacuation ──────────────────────────────────
         surviving = []
         for i, ag in enumerate(self.agents):
@@ -563,6 +615,13 @@ class Simulation:
             ag.col = float(pos[i, 1])
             ag.vr  = float(vel[i, 0])
             ag.vc  = float(vel[i, 1])
+
+            # Pre-movement expiry. Checked here so an agent starts moving on the
+            # tick its delay runs out rather than a frame later.
+            if ag.waiting and self.elapsed >= ag.delay:
+                ag.waiting = False
+                if self._first_move is None:
+                    self._first_move = self.elapsed
 
             speed_i = float(np.hypot(ag.vr, ag.vc))
             ag.settle_ticks = ag.settle_ticks + 1 if speed_i < STUCK_SPEED else 0
@@ -574,7 +633,13 @@ class Simulation:
             # steadily out. The question that matters is only ever: are you
             # closer than you were a while ago?
             give_up = False
-            if (int(rows_i[i]), int(cols_i[i])) in self._outside:
+            if ag.waiting:
+                # Standing still on purpose. Freezing the watchdog here is not
+                # optional — otherwise every slow responder is retired as
+                # "unresolved" before it has taken a single step.
+                ag.window_ticks = 0
+                ag.window_ref = float('inf')
+            elif (int(rows_i[i]), int(cols_i[i])) in self._outside:
                 ag.window_ticks = 0        # through the door and on its way out
                 ag.window_ref = float('inf')
             elif not np.isfinite(to_go[i]):
@@ -594,6 +659,12 @@ class Simulation:
             if self._has_evacuated(ag):
                 self.evacuated += 1
                 self._last_evac = self.elapsed
+                # Attribute the departure to the exit it actually used, so the
+                # findings can spot an overloaded door or an unused one.
+                if self._exit_cells:
+                    er, ec = min(self._exit_cells,
+                                 key=lambda e: (ag.row - e[0]) ** 2 + (ag.col - e[1]) ** 2)
+                    self.exit_counts[(er, ec)] = self.exit_counts.get((er, ec), 0) + 1
             elif ag.stranded and ag.settle_ticks >= STRANDED_TICKS:
                 # Body too wide for any route out. It has walked to the
                 # blockage and settled against it — a determinate result.
@@ -616,7 +687,8 @@ class Simulation:
                 # orbits at walking pace without ever getting closer — which is
                 # precisely the one that ends up retired in an open room.
                 stalled = (ag.window_ticks > 0 and ag.window_ticks % KICK_EVERY == 0)
-                if not ag.stranded and (speed_i < STUCK_SPEED or stalled):
+                # Never kick an agent that is waiting — it is not stuck.
+                if not ag.stranded and not ag.waiting and (speed_i < STUCK_SPEED or stalled):
                     ag.stuck_counter += 1
                     if stalled:
                         ag.stuck_counter = STUCK_TICKS   # rescue now
@@ -686,7 +758,16 @@ class Simulation:
     # ── Snapshot ─────────────────────────────────────────────────────────────
 
     def snapshot(self) -> dict:
+        waiting = sum(1 for a in self.agents if a.waiting)
         return {
+            # Total = pre-movement + travel. Reporting travel alone understates
+            # clearance and is not comparable with published guidance.
+            "waiting":     waiting,
+            "preMovement": round(self._pre_p90, 1),
+            "firstMove":   round(self._first_move, 1) if self._first_move is not None else None,
+            "phase":       ("responding" if waiting and self.evacuated == 0
+                            else "complete" if not self.agents
+                            else "evacuating"),
             "agents":    [a.to_dict() for a in self.agents],
             "elapsed":   round(self.elapsed, 2),
             "remaining": len(self.agents),

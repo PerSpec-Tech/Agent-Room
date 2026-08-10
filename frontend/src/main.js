@@ -5,6 +5,7 @@ import { Toolbar }     from './ui/Toolbar.js';
 import { ControlPanel, GROUP_COLORS } from './ui/ControlPanel.js';
 import { StatsPanel }  from './ui/StatsPanel.js';
 import { HistoryPanel } from './ui/HistoryPanel.js';
+import { ResultsPanel } from './ui/ResultsPanel.js';
 import { SimSocket }   from './network/SimSocket.js';
 import { initLandingAnim } from './ui/LandingAnim.js';
 import {
@@ -32,9 +33,10 @@ const historyPanel = new HistoryPanel(
 let editor;   // created lazily on first draw stage entry
 let toolbar;  // Toolbar pill — created on first draw stage entry
 let controls; // ControlPanel — created on first scenario entry
+let results;  // ResultsPanel — created on first results entry
 
 // ── Stage management ──────────────────────────────────────────────────────────
-const STAGES = ['landing', 'draw', 'scenario', 'simulate'];
+const STAGES = ['landing', 'draw', 'scenario', 'simulate', 'results'];
 let currentStage = 'landing';
 
 function setStage(stage) {
@@ -49,6 +51,8 @@ function setStage(stage) {
     enterScenario();
   } else if (stage === 'simulate') {
     enterSimulate();
+  } else if (stage === 'results') {
+    enterResults();
   }
 }
 
@@ -163,10 +167,6 @@ document.getElementById('btn-begin').addEventListener('click', () => {
   el.classList.add('hiding');
   setTimeout(() => { el.style.display = 'none'; setStage('draw'); }, 480);
   landingAnim.stop();
-});
-
-document.getElementById('btn-landing-dxf').addEventListener('click', () => {
-  showToast('DXF import coming soon');
 });
 
 // ══════════════════════════════════════════════════════════════
@@ -347,6 +347,8 @@ function onSimComplete() {
   });
   // Auto-save sim card to history
   autoSaveSimCard();
+  const rb = document.getElementById('btn-results');
+  if (rb) rb.hidden = false;
 }
 
 function autoSaveSimCard() {
@@ -369,6 +371,82 @@ function restoreLayout(cells) {
     }
   }
   redraw();
+}
+
+// ══════════════════════════════════════════════════════════════
+//  STAGE: RESULTS
+// ══════════════════════════════════════════════════════════════
+function enterResults() {
+  if (!results) {
+    results = new ResultsPanel(document.getElementById('results-panel'), {
+      onPins:   () => { renderer.setPins(results.pins); redraw(); },
+      onExport: (data, basis, target) => exportReport(data, basis, target),
+    });
+  }
+  initCellSize();
+  renderer.resize();
+  results.load();
+  redraw();
+}
+
+document.getElementById('btn-results').addEventListener('click', () => setStage('results'));
+document.getElementById('btn-back-sim').addEventListener('click', () => setStage('simulate'));
+document.getElementById('btn-results-edit').addEventListener('click', () => {
+  renderer.setPins([]);
+  setStage('draw');
+});
+
+/** One-page findings summary, citing the code tables the criteria came from. */
+function exportReport(data) {
+  const s = data.summary;
+  const c = data.code;
+  const yn = (b) => (b ? 'PASS' : 'FAIL');
+  const lines = [
+    'AGENT-ROOM \u2014 EVACUATION SUMMARY',
+    '',
+    `Occupancy           ${c.occupancy.label} (Group ${c.occupancy.group})`,
+    `Enclosed floor      ${c.occupancy.areaM2} m\u00b2`,
+    `Code occupant load  ${c.occupancy.occupants}  (${c.occupancy.areaM2} \u00f7 ${c.occupancy.factorM2} m\u00b2/person, ${c.occupancy.basis} area)`,
+    `Simulated occupants ${s.total}`,
+    `Sprinklered         ${c.limits.sprinklered ? 'yes' : 'no'}`,
+    '',
+    'CODE COMPLIANCE  \u2014 NBCS 2026 Part F (Fire and Life Safety)',
+    `  Travel distance   ${c.travelCheck.actualM} m vs limit ${c.travelCheck.limitM} m   ${yn(c.travelCheck.pass)}`,
+    `                    Table 4. Common path of travel limit ${c.limits.commonPathLimitM} m (Note 1: 50% of travel distance).`,
+    `                    Dead-end corridor limit ${c.limits.deadEndLimitM} m (clause 4.4.2.2(c)).`,
+    `  Exit width        ${c.widthCheck.actualMm} mm vs required ${c.widthCheck.requiredMm} mm   ${yn(c.widthCheck.pass)}`,
+    `                    Table 3: ${c.widthCheck.mmPerPerson} mm per person \u00d7 ${c.widthCheck.forOccupants} occupants.`,
+    '',
+    'EVACUATION TIME',
+    `  Simulated         ${c.simulatedS} s`,
+    `  Hand calculation  ${c.rset.rsetS} s  = pre-movement ${c.rset.preMovementS}s + max(walk ${c.rset.walkingS}s, flow ${c.rset.flowS}s)`,
+    `                    Flow = N \u00f7 (${c.rset.specificFlow} persons/m/s \u00d7 ${c.rset.exitWidthM} m effective width).`,
+    `                    Method: CFPA-E Guideline No 19:2023 F clause 5.3; Togawa (1955) flow relation.`,
+    `  Pre-movement p90  ${(s.preMovement ?? 0).toFixed(1)} s`,
+    `  Evacuated         ${s.evacuated}`,
+    `  Could not fit     ${s.stranded}`,
+    `  Unresolved        ${s.timedOut}`,
+    `  Flow rate         ${s.rate.toFixed(2)} /s`,
+    '',
+    'PROBLEMS',
+    ...(data.findings.length
+      ? data.findings.map((f, i) => `  ${i + 1}. [${f.severity}] ${f.where} \u2014 ${f.facts.join(' \u00b7 ')}`)
+      : ['  none found']),
+    '',
+    'RECOMMENDATIONS',
+    ...(data.recommendations.length
+      ? data.recommendations.map(r => `  \u00b7 ${r.detail} (${r.where})`)
+      : ['  none']),
+    '',
+    'LIMITATIONS',
+    '  This model covers occupant movement only. It does not model smoke, heat,',
+    '  toxicity, crush or injury, stairs or multiple floors, or wayfinding error.',
+    '  NBCS 2026 prescribes travel distance, occupant load and exit width; it sets',
+    '  no maximum evacuation time. The time figures above are a calculation, not a',
+    '  compliance criterion \u2014 judging them requires an ASET analysis, which this',
+    '  tool does not perform. Results are for design comparison, not certification.',
+  ];
+  downloadBlob(lines.join('\n'), 'evacuation-summary.txt', 'text/plain');
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -410,6 +488,9 @@ function resetLocalState() {
   AppState.simStatus      = 'idle';
   AppState.agents         = [];
   AppState.blocked        = [];
+  renderer.setPins?.([]);
+  const _rb = document.getElementById('btn-results');
+  if (_rb) _rb.hidden = true;
   AppState.completionTime = null;
   AppState.stats          = { elapsed: 0, remaining: 0, evacuated: 0, stranded: 0 };
   _completeFired          = false;
